@@ -5,6 +5,12 @@ file.
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep a bounded authenticated stop path for live sessions when ordinary
+  local connections, running requests, or retained responses fill up. Closing
+  a session preserves all previously admitted mutation evidence.
+
 ### Changed
 
 - Build macOS x86_64 release archives on Intel runners, with an artifact-only

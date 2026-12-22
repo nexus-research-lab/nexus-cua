@@ -222,6 +222,19 @@ impl Runtime {
         &self.epoch
     }
 
+    /// Upper bound for a supervisor's session revocation capacity.
+    pub fn session_limit(&self) -> usize {
+        self.config.max_active_sessions
+    }
+
+    /// Non-authoritative hint for reserving cancellation capacity. The runtime
+    /// still checks policy and removes the exact session during close.
+    pub async fn is_session_active(&self, id: &SessionId) -> bool {
+        self.sessions.read().await.get(id).is_some_and(|session| {
+            !session.closed.load(Ordering::Acquire) && session.expires_at > Instant::now()
+        })
+    }
+
     /// Reads one current runtime-owned screenshot after revalidating its
     /// identity, length, digest, and configured caller bound.
     ///

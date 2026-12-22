@@ -181,9 +181,9 @@ scales themselves.
 ## Performance architecture
 
 - Windows capture pipelines are pooled per window with a short idle lease and
-  an LRU cap. macOS currently uses the public one-shot screenshot route; a warm
-  stream pool must meet the same coherence and memory gates before replacing
-  it.
+  an LRU cap. macOS uses session-owned ScreenCaptureKit streams with a
+  30-second idle lease, bounded complete-frame reuse, and a one-shot path
+  for cold capture or an unavailable first frame.
 - macOS accessibility attributes are fetched in batches and elements are
   revalidated immediately before action. Windows uses UI Automation cache
   requests rather than one cross-process call per property.

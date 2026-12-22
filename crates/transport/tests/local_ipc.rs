@@ -97,6 +97,18 @@ impl DesktopDriver for CapabilityDriver {
 
 #[tokio::test]
 async fn serves_one_authenticated_request_over_native_local_ipc() {
+    exercise_endpoint(false).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn stop_reaches_the_runtime_with_all_ordinary_connections_occupied() {
+    tokio::time::timeout(std::time::Duration::from_secs(5), exercise_endpoint(true))
+        .await
+        .expect("bounded local stop");
+}
+
+async fn exercise_endpoint(saturate: bool) {
     let identity = Uuid::new_v4().simple().to_string();
     let root = std::env::temp_dir().join(format!("nexus-cua-ipc-{identity}"));
     std::fs::create_dir_all(&root).expect("create test root");
@@ -144,10 +156,15 @@ async fn serves_one_authenticated_request_over_native_local_ipc() {
         command: Command::GetCapabilities,
     };
 
-    let response = request(&endpoint, &envelope, 1024 * 1024)
-        .await
-        .expect("request native local endpoint");
-    assert!(matches!(response.outcome, ResponseOutcome::Success { .. }));
+    if saturate {
+        #[cfg(unix)]
+        exercise_stop(&endpoint, envelope).await;
+    } else {
+        let response = request(&endpoint, &envelope, 1024 * 1024)
+            .await
+            .expect("request native local endpoint");
+        assert!(matches!(response.outcome, ResponseOutcome::Success { .. }));
+    }
 
     shutdown_tx.send(()).expect("signal server shutdown");
     server
@@ -165,4 +182,70 @@ fn test_endpoint(_root: &Path, identity: &str) -> LocalEndpoint {
     #[cfg(unix)]
     let value = format!("/tmp/nxc-{}-{}.sock", std::process::id(), &identity[..8]);
     LocalEndpoint::new(value).expect("create local endpoint")
+}
+
+#[cfg(unix)]
+async fn exercise_stop(endpoint: &LocalEndpoint, mut message: RequestEnvelope) {
+    use nexus_cua_protocol::{
+        CapabilityManifest, CommandResult, OpenSessionInput, PermissionMode, SessionInput,
+    };
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    message.command = Command::OpenSession(OpenSessionInput {
+        manifest: CapabilityManifest {
+            mode: PermissionMode::ReadOnly,
+            application_refs: vec![],
+            allowed_actions: vec![],
+            allow_foreground_input: false,
+            restore_foreground_after_input: false,
+            allow_display_capture: true,
+            allow_clipboard_read: false,
+            allow_clipboard_write: false,
+            ttl_seconds: 60,
+        },
+    });
+    // Replay one harmless request on each connection. The replies prove
+    // each socket has actually been accepted and is holding its permit.
+    let payload = serde_json::to_vec(&message).unwrap();
+    let mut ordinary = Vec::new();
+    let mut session = None;
+    for _ in 0..64 {
+        let mut stream = tokio::net::UnixStream::connect(endpoint.as_str())
+            .await
+            .unwrap();
+        stream
+            .write_u32(u32::try_from(payload.len()).unwrap())
+            .await
+            .unwrap();
+        stream.write_all(&payload).await.unwrap();
+        let size = stream.read_u32().await.unwrap();
+        assert!(size < 4096);
+        let mut reply = vec![0; size as usize];
+        stream.read_exact(&mut reply).await.unwrap();
+        let response: nexus_cua_protocol::ResponseEnvelope =
+            serde_json::from_slice(&reply).unwrap();
+        let ResponseOutcome::Success {
+            result: CommandResult::SessionOpened(opened),
+        } = response.outcome
+        else {
+            panic!("expected session")
+        };
+        session = Some(opened.session_id);
+        ordinary.push(stream);
+    }
+    message.request_id = RequestId::new("ordinary");
+    message.command = Command::GetCapabilities;
+    assert!(request(endpoint, &message, 4096).await.is_err());
+    message.request_id = RequestId::new("stop");
+    message.command = Command::CloseSession(SessionInput {
+        session_id: session.unwrap(),
+    });
+    let response = request(endpoint, &message, 4096).await.unwrap();
+    assert!(matches!(
+        response.outcome,
+        ResponseOutcome::Success {
+            result: CommandResult::Acknowledged
+        }
+    ));
+    drop(ordinary);
 }

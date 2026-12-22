@@ -389,7 +389,17 @@ Additional budgets:
 - macOS memory gates use `proc_pid_rusage` physical footprint, excluding
   reclaimable purgeable capture backing; Windows uses process working set;
 - no unbounded queue, tree, frame pool, artifact set, log field, or retry loop;
-- at most 64 local connections and 64 distinct in-flight requests by default;
+- 64 ordinary local connections and 64 distinct ordinary in-flight requests by
+  default. Two additional one-shot connections accept only `close_session`
+  when those sockets are occupied. Each has a one-second total lifetime and
+  a frame limit of 32 KiB or the configured frame limit, whichever is smaller.
+  A rejected or timed-out connection supplies no proof of revocation.
+- When the dispatcher reaches either ordinary ceiling, a live session may
+  still close. Extra in-flight and retained identities are each bounded by the
+  configured session limit. A pending close for the same session cannot claim a
+  second overflow slot. These entries count toward normal occupancy and expire
+  under the same retention policy. No authority, policy, or identity check is
+  skipped. Saturating the reserve can still reject a new close.
 - at most 64 live capability sessions by default, with an embedding host able
   to select a smaller non-zero bound;
 - discovery references live for at most 30 seconds, with at most 256

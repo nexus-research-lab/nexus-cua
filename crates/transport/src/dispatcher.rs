@@ -7,7 +7,7 @@ use std::time::Duration;
 use nexus_cua_protocol::{
     AuthorizationToken, Command, CommandResult, CuaError, ErrorCode, MutationAdmission,
     MutationDisposition, MutationReconciliation, MutationStatus, PROTOCOL_VERSION, RequestEnvelope,
-    RequestId, ResponseEnvelope, ResponseOutcome,
+    RequestId, ResponseEnvelope, ResponseOutcome, SessionId,
 };
 use nexus_cua_runtime::Runtime;
 use sha2::{Digest, Sha256};
@@ -137,7 +137,19 @@ impl Dispatcher {
         }
         let deadline =
             Instant::now() + std::time::Duration::from_millis(u64::from(request.timeout_ms));
-        let begin = self.begin_request(&request_id, digest, is_mutation).await;
+        // Never hold the request ledger while waiting on the session registry.
+        // This hint cannot grant authority or skip normal deduplication.
+        let closing = match &request.command {
+            Command::CloseSession(input)
+                if self.runtime.is_session_active(&input.session_id).await =>
+            {
+                Some(&input.session_id)
+            }
+            _ => None,
+        };
+        let begin = self
+            .begin_request(&request_id, digest, is_mutation, closing)
+            .await;
         self.resolve_request(begin, request, digest, operation, deadline, is_mutation)
             .await
     }
@@ -242,6 +254,7 @@ impl Dispatcher {
         request_id: &RequestId,
         digest: [u8; 32],
         is_mutation: bool,
+        closing: Option<&SessionId>,
     ) -> BeginRequest {
         let mut ledger = self.ledger.lock().await;
         ledger.purge_expired(Instant::now());
@@ -257,14 +270,16 @@ impl Dispatcher {
                 ..
             }) if *existing == digest => BeginRequest::Replay(response.clone()),
             Some(_) => BeginRequest::Conflict,
-            None if ledger.inflight_requests >= ledger.max_inflight_requests => BeginRequest::Busy,
-            None if ledger.entries.len() >= ledger.max_completed_requests => BeginRequest::Busy,
+            None if !ledger.has_capacity(closing, self.runtime.session_limit()) => {
+                BeginRequest::Busy
+            }
             None => {
                 let (response, receiver) = watch::channel(None);
                 ledger.entries.insert(
                     request_id.clone(),
                     RequestEntry::Pending {
                         digest,
+                        closing: closing.cloned(),
                         is_mutation,
                         response,
                     },
@@ -470,6 +485,22 @@ struct RequestLedger {
 }
 
 impl RequestLedger {
+    fn has_capacity(&self, closing: Option<&SessionId>, reserve: usize) -> bool {
+        let in_flight = self.inflight_requests;
+        let retained = self.entries.len();
+        if in_flight < self.max_inflight_requests && retained < self.max_completed_requests {
+            return true;
+        }
+        // An admitted action can outlive its caller. Leave room for a stop
+        // per active session without evicting its eventual reconciliation.
+        let Some(id) = closing else { return false };
+        in_flight < self.max_inflight_requests.saturating_add(reserve)
+            && retained < self.max_completed_requests.saturating_add(reserve)
+            && !self.entries.values().any(|entry| {
+                matches!(entry, RequestEntry::Pending { closing: Some(other), .. } if other == id)
+            })
+    }
+
     fn purge_expired(&mut self, now: Instant) {
         self.entries.retain(|_, entry| {
             !matches!(entry, RequestEntry::Complete { expires_at, .. } if *expires_at <= now)
@@ -480,6 +511,7 @@ impl RequestLedger {
 enum RequestEntry {
     Pending {
         digest: [u8; 32],
+        closing: Option<SessionId>,
         is_mutation: bool,
         response: watch::Sender<Option<ResponseEnvelope>>,
     },
@@ -946,6 +978,105 @@ mod tests {
         assert_error_code(&rejected, ErrorCode::Busy);
         let completed = first.await.expect("join first request");
         assert!(matches!(completed.outcome, ResponseOutcome::Success { .. }));
+        assert_eq!(driver.calls.load(Ordering::SeqCst), 1);
+        cleanup(root);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stop_can_revoke_a_live_session_while_both_request_limits_are_full() {
+        use nexus_cua_protocol::{
+            CapabilityManifest, OpenSessionInput, PermissionMode, SessionInput,
+        };
+
+        let (dispatcher, driver, root) =
+            dispatcher_with_limits(Duration::from_secs(2), 1, 2, Duration::from_secs(600));
+        let open = Command::OpenSession(OpenSessionInput {
+            manifest: CapabilityManifest {
+                mode: PermissionMode::ReadOnly,
+                application_refs: vec![],
+                allowed_actions: vec![],
+                allow_foreground_input: false,
+                restore_foreground_after_input: false,
+                allow_display_capture: true,
+                allow_clipboard_read: false,
+                allow_clipboard_write: false,
+                ttl_seconds: 60,
+            },
+        });
+        let opened = dispatcher.dispatch(request("open", 500, open)).await;
+        let ResponseOutcome::Success {
+            result: CommandResult::SessionOpened(session),
+        } = opened.outcome
+        else {
+            panic!("session did not open")
+        };
+        let input = SessionInput {
+            session_id: session.session_id,
+        };
+        let stop = Command::CloseSession(input.clone());
+
+        // Leave one ordinary call running after its caller stops waiting.
+        let slow = dispatcher
+            .dispatch(request("slow", 5, Command::GetCapabilities))
+            .await;
+        assert_error_code(&slow, ErrorCode::DeadlineExceeded);
+        let ordinary = dispatcher
+            .dispatch(request("read", 500, Command::GetPermissionStatus))
+            .await;
+        assert_error_code(&ordinary, ErrorCode::Busy);
+
+        let mut unauthorized = request("stop", 500, stop.clone());
+        unauthorized.authorization = AuthorizationToken::new("wrong");
+        assert_error_code(
+            &dispatcher.dispatch(unauthorized).await,
+            ErrorCode::Unauthorized,
+        );
+        assert_error_code(
+            &dispatcher
+                .dispatch(request("open", 500, stop.clone()))
+                .await,
+            ErrorCode::InvalidRequest,
+        );
+
+        let (first, retry) = tokio::join!(
+            dispatcher.dispatch(request("stop", 500, stop.clone())),
+            dispatcher.dispatch(request("stop", 500, stop.clone()))
+        );
+        for response in [
+            first,
+            retry,
+            dispatcher
+                .dispatch(request("stop", 500, stop.clone()))
+                .await,
+        ] {
+            assert!(matches!(
+                response.outcome,
+                ResponseOutcome::Success {
+                    result: CommandResult::Acknowledged
+                }
+            ));
+        }
+        assert!(
+            dispatcher
+                .runtime
+                .execute(Command::ListApps(input))
+                .await
+                .is_err()
+        );
+        assert_error_code(
+            &dispatcher.dispatch(request("other-stop", 500, stop)).await,
+            ErrorCode::Busy,
+        );
+        // The old execution still owns its result. No new work displaced it.
+        let waiting = dispatcher
+            .dispatch(request("slow", 5, Command::GetCapabilities))
+            .await;
+        assert_error_code(&waiting, ErrorCode::DeadlineExceeded);
+        tokio::time::advance(Duration::from_secs(3)).await;
+        let result = dispatcher
+            .dispatch(request("slow", 500, Command::GetCapabilities))
+            .await;
+        assert!(matches!(result.outcome, ResponseOutcome::Success { .. }));
         assert_eq!(driver.calls.load(Ordering::SeqCst), 1);
         cleanup(root);
     }

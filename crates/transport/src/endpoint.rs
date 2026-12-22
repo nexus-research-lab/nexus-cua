@@ -46,11 +46,11 @@ pub struct ServerConfig {
     pub endpoint: LocalEndpoint,
     /// Maximum request or response payload length.
     pub max_frame_bytes: usize,
-    /// Maximum request identities retained for reconciliation.
+    /// Ordinary retained identity limit, excluding the bounded close reserve.
     pub max_completed_requests: usize,
     /// Completed-response reconciliation horizon.
     pub completed_request_ttl: Duration,
-    /// Maximum distinct admitted requests that have not completed.
+    /// Ordinary in-flight limit, excluding the bounded close reserve.
     pub max_inflight_requests: usize,
     /// Maximum caller-supplied end-to-end deadline.
     pub max_request_timeout_ms: u32,

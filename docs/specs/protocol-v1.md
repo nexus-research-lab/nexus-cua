@@ -221,7 +221,12 @@ ID and never redispatches the command.
 
 Completed results remain replayable for a configurable horizon whose default
 is 10 minutes. The bounded ledger never evicts an unexpired result to admit a
-new mutation; capacity returns `busy`. After the horizon the outcome is
+new mutation. Full ordinary capacity returns `busy`. An authenticated
+`close_session` for a live session can still be admitted under the
+[bounded stop reserve](runtime-contract-v1.md). The host must cancel its own
+pending steps immediately and report revocation as unconfirmed until the
+runtime acknowledges it. Closing cannot recall prior native events.
+After the horizon the outcome is
 indeterminate and an SDK must not manufacture a new request ID. A sidecar
 restart creates a new runtime epoch, destroys the ledger, and invalidates every
 discovery, session, observation, and artifact reference.
