@@ -14,6 +14,11 @@ file.
 
 ### Fixed
 
+- Revalidate checkbox, selection and disclosure state on the native actor
+  before acting, including an intervening manual edit. macOS mixed checkbox
+  values are reported as unavailable. The driver chooses a single selection
+  mechanism before dispatch instead of retrying after an ambiguous AX error.
+
 - Keep a bounded authenticated stop path for live sessions when ordinary
   local connections, running requests, or retained responses fill up. Closing
   a session preserves all previously admitted mutation evidence.

@@ -10,6 +10,8 @@ use std::sync::Arc;
 use nexus_cua_runtime::DriverErrorKind;
 use nexus_cua_runtime::{DesktopDriver, DriverError};
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod control;
 mod host_identity;
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
 mod input_text;

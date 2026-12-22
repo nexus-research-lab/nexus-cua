@@ -258,7 +258,13 @@ process boundary and the host's bounded reconciliation/termination policy are
 the ultimate hard bound for that case.
 
 The current implementation pulls fresh semantic state and performs an exact
-element signature preflight before each action. Future notification caches may
+element signature preflight before each action. A change in checked, selected
+or expanded state, including a transition to or from unavailable, invalidates
+the control before dispatch. Keyboard focus alone can change during a provider
+read and is excluded. This preflight cannot recall input delivered before a
+subsequent user change. On macOS selection uses a single supported AX
+mechanism chosen before that check. A failed or timed-out write cannot
+trigger a second attempt using another mechanism. Future notification caches may
 reduce provider work, but notifications can only be freshness hints and can
 never become authorization by themselves.
 

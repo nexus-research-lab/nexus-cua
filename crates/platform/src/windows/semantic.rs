@@ -12,7 +12,6 @@ use nexus_cua_protocol::{
     SensitiveText, TruncationReason,
 };
 use nexus_cua_runtime::{DriverActionGuard, DriverElement, DriverError, DriverErrorKind};
-use sha2::{Digest, Sha256};
 use tokio::sync::oneshot;
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::System::Com::{
@@ -902,31 +901,18 @@ fn normalized_actions(role: &str, range_value: Option<AccessibilityRangeValue>) 
 }
 
 fn element_signature(values: &NodeValues) -> [u8; 32] {
-    let mut digest = Sha256::new();
-    digest.update(values.role.as_bytes());
-    digest.update([0]);
-    digest.update(values.name.as_bytes());
-    if let Some(value) = &values.value {
-        digest.update([0]);
-        digest.update(value.as_bytes());
+    crate::control::ControlIdentity {
+        role: &values.role,
+        name: &values.name,
+        value: values.value.as_deref(),
+        range: values.range_value,
+        flags: values.state.0 & !NodeState::FOCUSED,
+        selected: values.selected,
+        checked: values.checked,
+        expanded: values.expanded,
+        bounds: values.bounds,
     }
-    if let Some(range) = values.range_value {
-        digest.update(range.value.to_bits().to_be_bytes());
-        digest.update(range.minimum.to_bits().to_be_bytes());
-        digest.update(range.maximum.to_bits().to_be_bytes());
-        digest.update([u8::from(range.read_only)]);
-    }
-    // Keyboard focus can move between cache construction and pattern dispatch
-    // without changing the target element. Keep stable enabled/focusable/
-    // offscreen facts, but do not manufacture staleness from transient focus.
-    digest.update([values.state.0 & !NodeState::FOCUSED]);
-    if let Some(bounds) = values.bounds {
-        digest.update(bounds.x.to_bits().to_be_bytes());
-        digest.update(bounds.y.to_bits().to_be_bytes());
-        digest.update(bounds.width.to_bits().to_be_bytes());
-        digest.update(bounds.height.to_bits().to_be_bytes());
-    }
-    digest.finalize().into()
+    .signature()
 }
 
 fn bounded_string(mut value: String) -> String {
