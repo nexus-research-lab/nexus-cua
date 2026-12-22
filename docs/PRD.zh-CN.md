@@ -25,7 +25,7 @@ Windows rc.5 已在交互式桌面完成核心操作、外部输入中断、主�
 > 中"exact-window-only 观察"相关表述冲突，以本 PRD 为准；技术文档在对应实现
 > 落地的同一变更中同步修改。
 
-下一阶段的 [Nexus Assist 与 Nexus CUA 产品及工程规划](prd/live-desktop-assistance.zh-CN.md)（非规范性提案）说明同仓双产物、Nexus 统一交付、文字浮窗、执行边界和分阶段验收。现有 Runtime 的发布合同不变。
+下一阶段的 [Nexus Assist 与 Nexus CUA 产品及工程规划](prd/live-desktop-assistance.zh-CN.md)（非规范性提案）说明 Assist 作为 Nexus 附带应用在 `nexus` 仓库开发、本仓继续只交付执行层，以及文字浮窗、执行边界和分阶段验收。现有 Runtime 的发布合同不变。
 
 ## 1. 一句话定义
 

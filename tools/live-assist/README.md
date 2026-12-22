@@ -49,3 +49,11 @@ make live-chart-macos
 - [Go 示例宿主](../../sdk/go/examples/live-chart/host.go)逐步运行固定目标。私有管道不传转写、像素、AX 树或可执行引用。工作队列只保留最后一项。确认与输入、修订号及步骤绑定。预览超过五秒未确认就作废。
 - [会话建立](../../sdk/go/examples/live-chart/main.go)检查精确应用标识、同一应用包内的可执行文件和唯一窗口。会话有效期十分钟，界面提前三十秒停止。没有自动续期或授权升级。
 - [通用 live SDK](../../sdk/go/live/session.go)负责取消、指示、重验和对账。Runtime 执行最终权限和目标检查。指示不携带点击权限，动作失败不改发键鼠命令。
+
+## V01 真实办公应用调查
+
+运行 `python3 scripts/office_probe_report.py > target/office-survey.json`（先建 target 目录）。脚本只查标准安装目录的版本，缺失值为 null。非标准安装需人工核对版本。这个模板不代表通过，脚本不会启动办公软件、采集 AX 内容或执行操作。
+
+分别在 PowerPoint、Keynote、Excel 新建本地测试文档和带图例的图表。用同一 CUA 构建与默认 2000 元素预算，按模板逐项检查图表类型、图例位置、图表下拉菜单、格式弹出面板、标题、数据标签、轴标题、网格线、填充颜色和字号。打开相应面板后再观察；若无对应入口则记录不可见。每项填写一次观察的元素数 elements、耗时 elapsed_ms（非负整数毫秒）、树是否完整 complete、是否可见 visible、角色和名称能否唯一命中 unique。仅在测试文档且明确获准时做可逆语义修改并重新观察，记录成功执行 action 和读回预期状态 readback，随后恢复文档。未测留 null，失败填 false。禁止写入窗口名、控件原文、截图或引用。
+
+运行 `python3 scripts/office_probe_report.py target/office-survey.json`。缺项或字段矛盾时拒绝判断。图表类型和图例位置决定各应用路线，semantic 表示两项都通过，guidance-only 限指导，refine-location 需补定位。其余八项用来分析截断和弹窗覆盖。三款均未通过代做时重新评估场景。报告仅用于人工测量汇总，原始文件留在本地。
