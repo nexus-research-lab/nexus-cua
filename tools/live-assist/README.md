@@ -30,7 +30,7 @@ make live-chart-macos
 
 | 命令 | 能验证的范围 |
 | --- | --- |
-| `make live-chart-check` | macOS 上编译检查 Swift，测试短语、负坐标和确认消息。无需可见窗口 |
+| `make live-chart-check` | macOS 上编译检查 Swift，测试短语、负坐标和确认消息，并在隐藏的示例内验证五个控件的角色、边界和本地回调。无需可见窗口 |
 | `cd sdk/go && go test -race ./live ./examples/live-chart` | SDK 并发与故障分支。Unix 还会通过合成本地服务检查新旧指令和精确写入序列 |
 | `make live-chart-test-macos` | 前台打开本示例，操作真实单选按钮，核对七次标记、两次修改、改口、重复目标、暂停与停止。用户输入片段由测试脚本构造 |
 | `make live-chart-macos` | 手工验证可读性、控件覆盖、鼠标穿透、听写权限、静音、真实接管与速度 |

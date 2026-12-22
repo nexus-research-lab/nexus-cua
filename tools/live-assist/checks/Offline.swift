@@ -1,9 +1,41 @@
-import Foundation
+import AppKit
 
-/// No NSApplication, microphone, permission prompt, sidecar or real desktop.
+/// Tests only this process. No visible windows, microphone, sidecar or system input.
 @main
 enum Offline {
+  @MainActor
+  static func checkChart() {
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.prohibited)
+    let editor = ChartEditor()
+    editor.window.contentView?.layoutSubtreeIfNeeded()
+    precondition(!editor.window.isVisible && editor.controls.count == 5)
+
+    func checkChoices(_ selected: Set<String>) {
+      for (key, button) in editor.controls {
+        // AppKit exposes the accessible radio and value on the cell.
+        guard let cell = button.cell else { preconditionFailure("missing control") }
+        precondition(cell.isAccessibilityElement() && cell.isAccessibilityEnabled())
+        precondition(cell.accessibilityRole() == .radioButton)
+        precondition(
+          cell.accessibilityTitle() == Request.label(key)
+            || cell.accessibilityLabel() == Request.label(key))
+        precondition((cell.accessibilityValue() as? NSNumber)?.boolValue == selected.contains(key))
+        let frame = editor.window.convertToScreen(button.convert(button.bounds, to: nil))
+        precondition(cell.accessibilityFrame().contains(NSPoint(x: frame.midX, y: frame.midY)))
+      }
+    }
+    checkChoices(["line", "above"])
+    editor.controls["bar"]?.performClick(nil)
+    editor.controls["right"]?.performClick(nil)
+    checkChoices(["bar", "right"])
+    precondition(editor.style == "bar" && editor.legend == "right" && editor.edits == 2)
+    precondition(!editor.window.isVisible)
+  }
+
+  @MainActor
   static func main() throws {
+    checkChart()
     let cases: [(String, String?, Request)] = [
       ("不要改成柱形图", nil, .unknown), ("改成柱形图？", nil, .unknown),
       ("图例放右边或下面", "right", .unknown), ("帮我改成这个", nil, .unknown),
@@ -27,6 +59,8 @@ enum Offline {
     precondition(
       fields["id"] as? Int == 1 && fields["version"] as? Int == 3 && fields["step"] as? Int == 1)
     precondition(data.count < 512 && fields["marker"] == nil && fields["text"] == nil)
-    print("live-chart offline PASS phrases=\(cases.count) coordinates=true acknowledgement=true")
+    print(
+      "live-chart offline PASS phrases=\(cases.count) coordinates=true acknowledgement=true controls=5"
+    )
   }
 }

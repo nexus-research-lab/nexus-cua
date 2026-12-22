@@ -16,7 +16,7 @@ if [ "${1:-}" = --check ]; then
     trap 'rm -rf "$checks"' EXIT
     swiftc -swift-version 5 -parse-as-library -target "$arch" -typecheck "$src"/*.swift
     swiftc -swift-version 5 -parse-as-library -target "$arch" -o "$checks/offline" \
-        "$src/Requests.swift" "$src/Bridge.swift" tools/live-assist/checks/Offline.swift
+        "$src/Requests.swift" "$src/Bridge.swift" "$src/Chart.swift" tools/live-assist/checks/Offline.swift
     "$checks/offline"
     exit 0
 fi
