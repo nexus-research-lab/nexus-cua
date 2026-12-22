@@ -24,10 +24,14 @@ func (t *Turn) Guide(target Target) (Marker, error) {
 }
 
 func (t *Turn) observe(ctx context.Context) (cua.WindowObservation, error) {
+	t.frame = nil
+	return t.readWindow(ctx, cua.ObserveWindowInput{Accessibility: cua.AccessibilityInteractive})
+}
+
+func (t *Turn) readWindow(ctx context.Context, in cua.ObserveWindowInput) (cua.WindowObservation, error) {
 	s := t.session
-	obs, err := s.client.ObserveWindow(ctx, cua.ObserveWindowInput{
-		SessionID: s.target.SessionID, WindowRef: s.target.WindowRef, Accessibility: cua.AccessibilityInteractive,
-	}, callLimit)
+	in.SessionID, in.WindowRef = s.target.SessionID, s.target.WindowRef
+	obs, err := s.client.ObserveWindow(ctx, in, callLimit)
 	if interrupted := t.check(false); interrupted != nil {
 		return cua.WindowObservation{}, interrupted
 	}

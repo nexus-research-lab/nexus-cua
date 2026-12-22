@@ -137,6 +137,48 @@ loop. The chart example samples only while a final hint is on screen.
   locally. This projection reduces presentation or model payloads only.
   Limit the sampling interval and total count to the host's request budget.
 
+### Read-only guidance over a canvas
+
+When the target has no usable control bounds, the trusted host can opt into
+**exact-window** images by setting `Binding.AllowWindowCapture`. Leave it off
+unless the user has permitted capture and the runtime supports
+`CaptureModeWindow`. This local opt-in grants no additional runtime authority.
+The chart lab leaves it off. No scene or display fallback runs.
+
+```go
+frame, err := turn.NextFrame()
+if err != nil { return err } // Withdraw the earlier marker on failure.
+if frame == nil { return nil } // Same encoded image, mapping and dimensions.
+// Only the trusted host consumes frame.Artifact(). Read it immediately
+// under the private supervisor root and check its byte length and digest.
+// Assume an authorized visual analysis supplied the two normalized corners.
+marker, err := frame.Outline(
+    cua.NormalizedPoint{X: 250.5, Y: 300},
+    cua.NormalizedPoint{X: 480, Y: 550},
+)
+if err != nil { return err }
+_ = marker // Render a passive highlight if the turn and surface remain current.
+```
+
+- One poll requests one screenshot with accessibility disabled. This uses
+  the runtime's existing transient artifact budget even on an unchanged
+  image. Set a sampling limit, stop when idle and retain only the latest
+  result. No background worker, file read or model call runs here.
+- The turn remembers one digest and mapping. A new baseline is always
+  emitted after an error, intervening semantic observation or change of
+  geometry, image content or resolution. Duplicate suppression compares
+  exact PNG metadata. It does not ignore animation or a blinking caret.
+- `Outline` uses two inclusive top-left-origin corners in `[0,1000]` and
+  performs one fresh capture. A changed image or mapping invalidates the
+  result, even if a later sample returns to the old content. Both corners
+  can describe the same pixel. New input, stop and pause invalidate the
+  old frame. A capture invalidates any pending semantic preview.
+- The host must still check visibility and clear its overlay on context
+  changes. A match cannot establish document identity, detect changes
+  between samples or authorize a click. Never log paths, hashes, images or
+  raw accessibility content. Verify and redact the artifact before sharing
+  permitted content with a model.
+
 ### Opt-in native smoke test
 
 On macOS build and open a fresh [native fixture](../../fixtures/native/README.md)

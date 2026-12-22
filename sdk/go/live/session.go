@@ -41,6 +41,9 @@ type Binding struct {
 	SessionID    cua.SessionID
 	WindowRef    cua.WindowRef
 	ObserveAfter bool
+	// AllowWindowCapture is a separate host opt-in for NextFrame. Only
+	// enable after consent and negotiation of the exact window mode.
+	AllowWindowCapture bool
 }
 
 // Session owns one window. The host may steer or stop it while a read, preview
@@ -73,7 +76,9 @@ type Turn struct {
 	ctx         context.Context
 	cancel      context.CancelCauseFunc
 	provisional bool
-	preview     *Preview // accessed only while holding the operation lane
+	// Only the operation lane can retain a preview or a frame baseline.
+	preview *Preview
+	frame   *frameStamp
 }
 
 // Begin supersedes earlier work including pending presentation delays. The host

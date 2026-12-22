@@ -7,13 +7,17 @@ file.
 
 ### Added
 
+- Support opt-in, read-only region guidance on an exact window in the Go
+  live SDK. Unchanged images produce no new frame. A fresh image and
+  geometry check precede each outline. No coordinate action is issued.
+
 - Add an opt-in macOS chart lab with a separate pointer, a small set of
   typed or locally dictated Chinese phrases, read-only guidance, explicit
   selection grants and interruptible two-step edits. It can re-read the
   selected style or legend and revise a plan before its first step. A hidden
   AppKit test runs the same steering script without desktop permissions.
-  A lost mutation reply
-  retires the example grant before read-only reconciliation. Run
+  A lost mutation reply retires the example grant before read-only
+  reconciliation. Run
   `make live-chart-macos` from source.
 
 - Give trusted Go hosts a live session helper for read-only guidance,
