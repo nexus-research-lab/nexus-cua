@@ -20,3 +20,68 @@ Clipboard access is separately authorized. `ReadClipboard` returns redacted
 sensitive text plus a fresh opaque guard. Pass that guard and a `SensitiveText`
 value to `WriteClipboard`; retain its `ClipboardRequest` for same-request
 reconciliation, and read again after any stale or consumed guard.
+
+## Live guidance and verified changes
+
+The optional [live package](live/session.go) works with one **dedicated** grant
+and one exact window. Start with a read-only grant for guidance. A different
+grant requires a new binding. The host owns consent, including any distinction
+between previewing and actually changing a setting.
+
+```go
+// After discovery, OpenSession, ListWindows and GetCapabilities.
+session, err := live.Bind(client, live.Binding{
+    SessionID: opened.SessionID,
+    WindowRef: window.WindowRef,
+    ObserveAfter: capabilities.ObserveAfter,
+})
+if err != nil { return err }
+defer session.Stop(context.Background())
+turn, err := session.Begin(ctx)
+if err != nil { return err }
+marker, err := turn.Guide(live.Target{Role: "checkbox", Name: "Enable Feature"})
+if err != nil { return err }
+// Render marker.Control in top-left logical screen points. Clear it on
+// cancellation, target change or timeout. Never inject input to point.
+```
+
+- Use `Begin` for each new instruction. Cancel any display timer with
+  `turn.Context()` and ignore stale presentation callbacks. `Pause` cancels the
+  remaining steps. It does not withdraw a native action already in progress.
+- With an independently authorized bounded session, call
+  `turn.Prepare(live.Checked(target, true))`, present `preview.Marker()`, and
+  call `preview.Apply()` once when authorized. Other goals include
+  `Selected`, `Expanded` and `Range`. Apply re-observes even when the goal
+  was already satisfied. An exact role and name, complete interactive tree,
+  unchanged geometry, readable state and supported semantic action are
+  required. Never rely on this matcher for visually identical replacements
+  in a different document. The host must invalidate the intent on context loss.
+- Inspect the receipt even on error. A state match with no dispatch is a
+  successful no-op. A delivered action with no match is unverified. After
+  dispatch, at most six state checks run within 1.5 seconds, counting any
+  embedded observation. A missing match never triggers another mutation.
+- If `Pending()` returns an ID, preserve it in private host bookkeeping.
+  `Reconcile` only queries the original mutation. Pending or unknown outcomes
+  block further edits. Never send a replacement action to resolve uncertainty.
+- Invoke `Stop` with an independent context from the host stop handler. This
+  closes local admission immediately, cancels outstanding I/O and requests
+  runtime revocation outside the work lane. Cancellation of a socket alone
+  cannot stop an admitted action. A failed close is unconfirmed. Dispose of
+  the dedicated sidecar under supervisor policy if necessary.
+
+### Opt-in native smoke test
+
+On macOS build and open a fresh [native fixture](../../fixtures/native/README.md)
+and start a dedicated local sidecar. The following test changes only its
+checkbox and slider and restores the initial values on success. The test
+verifies the original grant is gone. Run from `sdk/go` with private endpoint
+and token **file path** environment variables.
+
+```sh
+NEXUS_CUA_LIVE_ENDPOINT="$endpoint" NEXUS_CUA_LIVE_TOKEN_FILE="$token_file" \
+  NEXUS_CUA_LIVE_FIXTURE=1 go test ./live -run '^TestNative' -v -count=1
+```
+
+Diagnostics time geometry lookup, Apply through verified checkbox state, local
+instruction replacement and acknowledged close in microseconds. They exclude
+voice, inference, rendering and the preview interval. No AX content is printed.

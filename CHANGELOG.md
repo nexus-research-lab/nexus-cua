@@ -5,6 +5,13 @@ file.
 
 ## [Unreleased]
 
+### Added
+
+- Give trusted Go hosts a live session helper for read-only guidance,
+  interruptible action previews, verified semantic changes and same-request
+  reconciliation. The Go IPC client now also interrupts pending reads and
+  writes when its context is canceled.
+
 ### Fixed
 
 - Keep a bounded authenticated stop path for live sessions when ordinary

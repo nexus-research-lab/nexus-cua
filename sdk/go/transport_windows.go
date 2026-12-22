@@ -10,29 +10,14 @@ import (
 )
 
 func (transport nativeTransport) RoundTrip(ctx context.Context, request []byte, limit uint32) ([]byte, error) {
-	timeout := 30 * time.Second
-	if deadline, ok := ctx.Deadline(); ok {
-		timeout = time.Until(deadline)
-		if timeout <= 0 {
-			return nil, context.DeadlineExceeded
-		}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
 	}
 	connection, err := winio.DialPipeContext(ctx, transport.endpoint)
 	if err != nil {
 		return nil, err
 	}
-	defer connection.Close()
-	if deadline, ok := ctx.Deadline(); ok {
-		if err := connection.SetDeadline(deadline); err != nil {
-			return nil, err
-		}
-	} else {
-		if err := connection.SetDeadline(time.Now().Add(timeout)); err != nil {
-			return nil, err
-		}
-	}
-	if err := writeFrame(connection, request, limit); err != nil {
-		return nil, err
-	}
-	return readFrame(connection, limit)
+	return exchange(ctx, connection, request, limit)
 }
