@@ -144,6 +144,62 @@ loop. The chart example samples only while a final hint is on screen.
   locally. This projection reduces presentation or model payloads only.
   Limit the sampling interval and total count to the host's request budget.
 
+### Watching for changes
+
+Use a single consumer for each view. After the first successful sample,
+bind notifications for this exact window and instruction to `watch.Notify`.
+Unsubscribe when the marker goes away. An event is just a wakeup. Always
+read current state through the authorized turn.
+
+```go
+watch, err := turn.Watch(4*time.Second, 800*time.Millisecond, 8)
+if err != nil { return err }
+// Register watch.Notify with the host's event source for this view.
+for {
+    ok, err := watch.Wait()
+    if err != nil || !ok { return err } // withdraw the marker
+    change, err := tracker.Next()
+    if err != nil { return err }
+    if change == nil { continue }
+    // Apply to the matching baseline only while turn.Context() is live.
+}
+```
+
+- At most one pending signal survives while a read or consumer is busy.
+  A burst costs one fresh read when the consumer returns. Intermediate states
+  may be skipped. Do not use this to prove delivery or safety of an action.
+- A watch permits 1–120 follow-ups over at most one minute. The fallback
+  interval is at least 100 ms. Notifications may wake the consumer earlier.
+  Expiry limits admission, not in-flight read duration. No goroutine, timer
+  or capture runs between calls. Pause, stop and replacement interrupt Wait.
+- The macOS lab uses AppKit control notifications. Other hosts must supply
+  their own event source. No system-wide AX or UIA subscription is installed.
+
+### Local image regions
+
+With explicit window capture enabled (below), use
+`frames, err := turn.TrackFrames(loadPNG)`, then `frames.Next()` for the
+initial image and after each wake. The trusted loader receives a context
+and artifact metadata. Confine reads to the supervisor's private root,
+bound the read to the announced size plus an EOF check, and never log
+paths or content. See the [macOS fixture](examples/live-chart/regions_darwin_test.go).
+This loader is separate from the control tracker. Do not interleave
+capture with action previews.
+
+- Encoded duplicates skip file access and decoding. New PNGs are checked
+  for length, SHA-256, dimensions and format before decompression. Limits
+  are 64 MiB encoded, 16,777,216 pixels, 16,384 per axis, non-interlaced
+  8-bit RGB or RGBA. Only 64 × 64 tile hashes survive between reads.
+- A delta lists at most 32 merged, half-open rectangles in top-left image
+  pixels. The frame itself stays private. `Base == 0` means replace the
+  whole view, including after geometry changes, errors, loss of the turn's
+  baseline, excessive fragmentation or changed encoding with identical
+  pixels. On a receiver gap start a new tracker. Clear stale markers on
+  change, error or cancellation. The loader must honor the context.
+- These rectangles help a trusted consumer limit downstream processing.
+  They cannot authorize clicks. The local runtime still captures and encodes
+  a full PNG per sample. No crop, upload, or animation filtering is implicit.
+
 ### Read-only guidance over a canvas
 
 When the target has no usable control bounds, the trusted host can opt into
