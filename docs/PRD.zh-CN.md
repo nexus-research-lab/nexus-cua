@@ -25,6 +25,8 @@ Windows rc.5 已在交互式桌面完成核心操作、外部输入中断、主�
 > 中"exact-window-only 观察"相关表述冲突，以本 PRD 为准；技术文档在对应实现
 > 落地的同一变更中同步修改。
 
+下一阶段的[实时桌面协作开发计划](prd/live-desktop-assistance.zh-CN.md)记录指示、代做、改口与接管的跨层验收场景，单独标记待实现能力。
+
 ## 1. 一句话定义
 
 Nexus Computer Use Runtime 是一个模型无关、跨平台、权限受控的桌面执行层。
