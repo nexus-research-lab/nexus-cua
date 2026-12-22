@@ -1,11 +1,6 @@
 package main
 
-import (
-	"context"
-	"time"
-
-	"github.com/nexus-research-lab/nexus-cua/sdk/go/live"
-)
+import "github.com/nexus-research-lab/nexus-cua/sdk/go/live"
 
 // Only the read side accepts a query. Group members come from the fixture,
 // never from a transcript. Each answer uses one complete fresh observation.
@@ -68,20 +63,18 @@ func (h *host) guide(j job) error {
 	}
 	report := event{ticket: j.ticket, Kind: "guide", Target: keys[index], Current: j.Query != "",
 		Marker: &live.Marker{Window: initial.Window, Control: initial.Controls[index].Bounds}}
-	if err := h.emit(report); err != nil || !j.Final {
+	if err := h.emit(report); err != nil || j.watch == nil {
 		return err
 	}
-	// A four-second UI marker gets at most eight follow-up observations.
-	// No polling after user takeover, speech onset, or idle presentation.
-	end := time.Now().Add(4 * time.Second)
-	for i := 0; i < 8; i++ {
-		select {
-		case <-j.turn.Context().Done():
-			return context.Cause(j.turn.Context())
-		case <-time.After(400 * time.Millisecond):
+	// The event carries no geometry. Only a fresh semantic read can
+	// invalidate the marker. Withdraw it when the watch budget runs out.
+	for {
+		ok, err := j.watch.Wait()
+		if err != nil {
+			return err
 		}
-		if !time.Now().Before(end) {
-			return nil
+		if !ok {
+			return h.emit(event{ticket: j.ticket, Kind: "expired"})
 		}
 		changed, err := tracker.Next()
 		if err != nil {
@@ -94,9 +87,12 @@ func (h *host) guide(j job) error {
 			original := initial.Controls[current.Index]
 			if changed.Window != initial.Window || current.Bounds != original.Bounds || current.Enabled != original.Enabled ||
 				current.Selected != original.Selected || current.Checked != original.Checked {
-				return h.emit(event{ticket: j.ticket, Kind: "invalidated", Target: report.Target})
+				reason := "poll"
+				if j.watch.Notified() {
+					reason = "event"
+				}
+				return h.emit(event{ticket: j.ticket, Kind: "invalidated", Target: report.Target, Code: reason})
 			}
 		}
 	}
-	return nil
 }

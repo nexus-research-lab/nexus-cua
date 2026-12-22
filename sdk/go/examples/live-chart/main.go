@@ -30,7 +30,7 @@ var (
 	errWindowState = errors.New("chart window not visible")
 )
 
-func openChart(ctx context.Context, allowEdit bool) (*live.Session, error) {
+func openChart(ctx context.Context, allowEdit, capture bool) (*live.Session, error) {
 	client, err := cua.NewClient(cua.Config{
 		Endpoint:      os.Getenv("NEXUS_CUA_LIVE_ENDPOINT"),
 		TokenFile:     os.Getenv("NEXUS_CUA_LIVE_TOKEN_FILE"),
@@ -42,6 +42,9 @@ func openChart(ctx context.Context, allowEdit bool) (*live.Session, error) {
 	caps, err := client.GetCapabilities(ctx, timeout)
 	if err != nil {
 		return nil, err
+	}
+	if capture && (allowEdit || !slices.Contains(caps.CaptureModes, cua.CaptureModeWindow)) {
+		return nil, live.ErrUnsupported
 	}
 	if !caps.AccessibilityTree || (allowEdit && !slices.Contains(caps.Actions, cua.ActionSelectElement)) {
 		return nil, live.ErrUnsupported
@@ -89,7 +92,7 @@ func openChart(ctx context.Context, allowEdit bool) (*live.Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	session, err := live.Bind(client, live.Binding{SessionID: lease.SessionID, WindowRef: window.WindowRef, ObserveAfter: caps.ObserveAfter})
+	session, err := live.Bind(client, live.Binding{SessionID: lease.SessionID, WindowRef: window.WindowRef, ObserveAfter: caps.ObserveAfter, AllowWindowCapture: capture})
 	adopted = err == nil
 	return session, err
 }
@@ -158,7 +161,7 @@ func reason(err error) string {
 func main() {
 	allowEdit := len(os.Args) == 2 && os.Args[1] == "--allow-chart-selection"
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
-	session, err := openChart(ctx, allowEdit)
+	session, err := openChart(ctx, allowEdit, false)
 	cancel()
 	out := json.NewEncoder(os.Stdout)
 	if err != nil {

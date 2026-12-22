@@ -3,11 +3,14 @@
 set -eu
 cd "$(dirname "$0")/../.."
 case ${1:-} in
-    ""|--self-test|--build|--check) ;;
-    *) echo "usage: $0 [--build | --check | --self-test]" >&2; exit 2 ;;
+    ""|--frame-test|--self-test|--build|--check) ;;
+    *) echo "usage: $0 [--build | --check | --frame-test | --self-test]" >&2; exit 2 ;;
 esac
 [ "$(uname -s)" = Darwin ] || { echo "macOS required" >&2; exit 2; }
 app="$PWD/target/live-assist/Nexus Chart Lab.app"
+if [ "${1:-}" = --frame-test ]; then
+    app="$PWD/target/live-frame/Nexus Chart Lab.app"
+fi
 bin="$app/Contents/MacOS"
 src=tools/live-assist/macos
 arch="$(uname -m)-apple-macos14"
@@ -18,6 +21,8 @@ if [ "${1:-}" = --check ]; then
     swiftc -swift-version 5 -parse-as-library -target "$arch" -o "$checks/offline" \
         "$src/Requests.swift" "$src/Messages.swift" "$src/Chart.swift" tools/live-assist/checks/Offline.swift
     "$checks/offline"
+    swiftc -swift-version 5 -parse-as-library -target "$arch" -typecheck \
+        "$src/Chart.swift" tools/live-assist/checks/Frame.swift
     swiftc -swift-version 5 -parse-as-library -target "$arch" -o "$checks/fixture" \
         "$src/Requests.swift" "$src/Messages.swift" "$src/Chart.swift" "$src/Voice.swift" \
         "$src/Assistant.swift" "$src/Scenario.swift" tools/live-assist/checks/AppKit.swift
@@ -36,15 +41,24 @@ if [ "${1:-}" != --build ]; then
 fi
 mkdir -p "$bin"
 cargo build --locked --package nexus-cua --bin nexuscua
-(cd sdk/go && go build -o "$bin/live-chart-helper" ./examples/live-chart)
-swiftc -swift-version 5 -parse-as-library -target "$arch" \
-    -o "$bin/NexusLiveChart" "$src"/*.swift
+if [ "${1:-}" = --frame-test ]; then
+    (cd sdk/go && go list -f '{{context.ReleaseTags}}' . | grep -q 'go1.24') || {
+        echo "Go 1.24+ required for confined artifact reads" >&2; exit 2;
+    }
+    (cd sdk/go && go test -c -o "$bin/live-chart-helper" ./examples/live-chart)
+    swiftc -swift-version 5 -parse-as-library -target "$arch" \
+        -o "$bin/NexusLiveChart" "$src/Chart.swift" tools/live-assist/checks/Frame.swift
+else
+    (cd sdk/go && go build -o "$bin/live-chart-helper" ./examples/live-chart)
+    swiftc -swift-version 5 -parse-as-library -target "$arch" \
+        -o "$bin/NexusLiveChart" "$src"/*.swift
+fi
 cp "$src/Info.plist" "$app/Contents/Info.plist"
 codesign --force --sign - --timestamp=none "$bin/live-chart-helper"
 codesign --force --sign - --timestamp=none "$app"
 if [ "${1:-}" = --build ]; then printf '%s\n' "$app"; exit 0; fi
 
-private=$(mktemp -d /tmp/nexus-chart.XXXXXXXX)
+private=$(mktemp -d /private/tmp/nexus-chart.XXXXXXXX)
 cleanup() {
     if [ -n "${chart_pid:-}" ]; then
         kill -TERM "$chart_pid" 2>/dev/null || :
@@ -70,6 +84,10 @@ while [ ! -S "$NEXUS_CUA_LIVE_ENDPOINT" ]; do
     [ "$i" -lt 100 ] || { echo "sidecar startup timeout" >&2; exit 1; }
     sleep 0.05
 done
+if [ "${1:-}" = --frame-test ]; then
+    NEXUS_CUA_FRAME_CHECK=1 "$bin/live-chart-helper" -test.run '^TestChartRegions$' -test.v
+    exit 0
+fi
 "$bin/NexusLiveChart" "$@" &
 chart_pid=$!
 result=0

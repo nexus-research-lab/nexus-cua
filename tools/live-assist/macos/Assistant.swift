@@ -70,6 +70,7 @@ final class Assistant: ObservableObject {
   }
 
   private func clear() {
+    editor.onControlChange = nil
     displayTimer?.cancel()
     pointer.clear()
   }
@@ -276,6 +277,8 @@ final class Assistant: ObservableObject {
     guard phase == .ready, event.id == id, event.version == version else { return }
     clear()
     switch event.kind {
+    case "expired":
+      status = "指示已收起，可以继续提问"
     case "invalidated":
       lastGuide = nil
       status = "控件已变化，指示已收起"
@@ -302,7 +305,12 @@ final class Assistant: ObservableObject {
       pause("图表已移动或不可见，请重新指示")
       return
     }
-    if !preview && !composing { lastGuide = target }
+    if !preview && !composing {
+      lastGuide = target
+      editor.onControlChange = { [weak self] in
+        self?.send(Command(op: "changed", id: event.id, version: event.version))
+      }
+    }
     if preview {
       status = Request.preview(target) + "，随时可以改口"
     } else if event.current == true {

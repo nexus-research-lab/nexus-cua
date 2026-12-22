@@ -237,7 +237,8 @@ func exerciseChart(t *testing.T, lastStep string) {
 	}
 	send("begin", 1, 0, false)
 	h.handle(command{Op: "revise", ticket: ticket{ID: 1, Version: 1}, Final: true, Targets: []string{"bar"}})
-	expect("guide", "bar")
+	guide := expect("guide", "bar")
+	h.handle(command{Op: "changed", ticket: guide})
 	expect("invalidated", "bar")
 	send("begin", 2, 0, false)
 	send("revise", 2, 1, false, "bar")

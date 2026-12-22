@@ -7,6 +7,7 @@ import SwiftUI
 final class ChartEditor: NSObject, ObservableObject {
   @Published private(set) var style = "line"
   @Published private(set) var legend = "above"
+  var onControlChange: (() -> Void)?
   private(set) var edits = 0
   private(set) var controls: [String: NSButton] = [:]
   let window = NSWindow(
@@ -49,22 +50,32 @@ final class ChartEditor: NSObject, ObservableObject {
       button.font = .systemFont(ofSize: 14)
       button.frame = NSRect(x: 0, y: 71 - 35 * index, width: 142, height: 23)
       button.state = index == 0 ? .on : .off
+      button.postsFrameChangedNotifications = true
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(controlMoved(_:)),
+        name: NSView.frameDidChangeNotification, object: button)
       controls[key] = button
       container.addSubview(button)
     }
     return container
   }
 
+  @objc private func controlMoved(_ notification: Notification) {
+    onControlChange?()
+  }
+
   @objc private func changeStyle(_ button: NSButton) {
     guard let value = button.identifier?.rawValue else { return }
     style = value
     edits += 1
+    onControlChange?()
   }
 
   @objc private func changeLegend(_ button: NSButton) {
     guard let value = button.identifier?.rawValue else { return }
     legend = value
     edits += 1
+    onControlChange?()
   }
 }
 

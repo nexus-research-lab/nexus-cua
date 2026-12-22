@@ -51,7 +51,7 @@ REMOTE_SOURCE_REVISION ?=
 REMOTE_EVIDENCE_FILE ?= target/remote-evidence/summary.json
 REMOTE_FRAME_BYTES ?= 65536
 
-.PHONY: help install dev run doctor build release mcp-build package package-verify check fmt format lint test smoke schema schema-write schema-check skill-write skill-check docs workflow-check sdk-check go-check python-check typescript-check python-package-verify release-tools-check remote-validate native-harness-check live-chart-check live-chart-macos live-chart-test-macos native-fixture-macos native-validate native-benchmark native-soak native-fault native-permission native-evidence codex-acceptance native-restart-prepare native-restart-verify clean
+.PHONY: help install dev run doctor build release mcp-build package package-verify check fmt format lint test smoke schema schema-write schema-check skill-write skill-check docs workflow-check sdk-check go-check python-check typescript-check python-package-verify release-tools-check remote-validate native-harness-check live-chart-check live-chart-macos live-chart-test-macos live-frame-test-macos native-fixture-macos native-validate native-benchmark native-soak native-fault native-permission native-evidence codex-acceptance native-restart-prepare native-restart-verify clean
 
 help: ## Show available commands
 	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m<target>\033[0m\n\nTargets:\n"} /^[a-zA-Z_-]+:.*?##/ { printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -246,6 +246,9 @@ live-chart-macos: ## Open the interactive chart lab and a dedicated sidecar
 
 live-chart-test-macos: ## Exercise real chart changes on an unlocked macOS desktop
 	tools/live-assist/run.sh --self-test
+
+live-frame-test-macos: ## Verify local image changes inside the dedicated test chart (Go 1.24+)
+	tools/live-assist/run.sh --frame-test
 
 native-fixture-macos: ## Build the deterministic AppKit fixture application
 	fixtures/native/macos/build.sh "$(FIXTURE_CONFIGURATION)"

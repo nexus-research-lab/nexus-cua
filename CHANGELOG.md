@@ -7,6 +7,14 @@ file.
 
 ### Added
 
+- Add bounded event-driven sampling and verified window image region
+  updates to the Go live SDK. The macOS chart lab now withdraws guidance
+  when controls move. Run `make live-frame-test-macos` for the dedicated
+  read-only capture check on an unlocked Mac with Go 1.24+.
+  On macOS, a blank stream sample invalidates old pixels immediately.
+  Observation can wait for a fresh complete frame within the original
+  one-second budget. Input preflight rejects blank frames immediately.
+
 - Support opt-in, read-only region guidance on an exact window in the Go
   live SDK. Unchanged images produce no new frame. A fresh image and
   geometry check precede each outline. No coordinate action is issued.

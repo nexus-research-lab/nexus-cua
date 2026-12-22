@@ -43,7 +43,8 @@ type event struct {
 }
 
 type job struct {
-	turn *live.Turn
+	turn  *live.Turn
+	watch *live.Watch
 	command
 }
 
@@ -79,8 +80,10 @@ type host struct {
 	queue     chan job
 	approval  approval
 	// Input sequencing has a single owner, the stdin reader.
-	last  uint64
-	input *live.Input
+	last     uint64
+	input    *live.Input
+	watch    *live.Watch
+	watching ticket
 }
 
 func newHost(session *live.Session, edit bool, emit func(event) error) *host {
@@ -114,16 +117,22 @@ func (msg command) valid() bool {
 
 func (h *host) handle(msg command) bool {
 	switch msg.Op {
+	case "changed":
+		if h.watch != nil && msg.ticket == h.watching {
+			h.watch.Notify()
+		}
 	case "begin":
 		if msg.ID <= h.last {
 			return true
 		}
+		h.watch = nil
 		h.last = msg.ID
 		var err error
 		h.input, err = h.session.StartInput(context.Background())
 		return err == nil
 	case "pause":
 		h.input = nil
+		h.watch = nil
 		h.session.Pause()
 	case "accept":
 		h.approval.accept(msg.ticket)
@@ -150,7 +159,15 @@ func (h *host) handle(msg command) bool {
 		case <-h.queue:
 		default:
 		}
-		h.queue <- job{turn: turn, command: msg}
+		h.watch = nil
+		if msg.Final && !msg.Edit {
+			h.watch, err = turn.Watch(4*time.Second, 800*time.Millisecond, 8)
+			if err != nil {
+				return false
+			}
+			h.watching = msg.ticket
+		}
+		h.queue <- job{turn: turn, command: msg, watch: h.watch}
 	default: // stop or invalid input
 		return false
 	}

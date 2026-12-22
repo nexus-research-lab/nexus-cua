@@ -9,7 +9,7 @@ final class Scenario {
   private let mode: String
   private var editor: ChartEditor { assistant.editor }
   private enum Stage: String {
-    case boot, point, denied, edit, partial, earlyCorrection, bar, firstEdit, correction, right,
+    case boot, point, moved, relocated, denied, edit, partial, earlyCorrection, bar, firstEdit, correction, right,
       verified, style, legend, noOp, takeover, stop, revoked
   }
   private var stage: Stage = .boot
@@ -57,6 +57,16 @@ final class Scenario {
       checkMarker("bar")
       guard event.current != true, assistant.status.contains("选择") else { fail("guide_answer") }
       guard editor.edits == 0 else { fail("pointer_wrote") }
+      stage = .moved
+      editor.controls["bar"]?.setFrameOrigin(NSPoint(x: 12, y: 36))
+    case (.moved, "invalidated"):
+      guard event.code == "event" else { fail("missed_notification") }
+      guard assistant.pointer.lastBox == nil, editor.edits == 0 else { fail("stale_marker") }
+      editor.controls["bar"]?.setFrameOrigin(NSPoint(x: 0, y: 36))
+      stage = .relocated
+      assistant.submit("柱形图在哪")
+    case (.relocated, "guide"):
+      checkMarker("bar")
       stage = .denied
       assistant.submit("帮我改成这个")
     case (.denied, "readonly"):
@@ -130,7 +140,7 @@ final class Scenario {
       assistant.stop()
     case (.revoked, "stopped"):
       guard assistant.pointer.lastBox == nil, event.unresolved != true,
-        markers == 10, editor.edits == 2, editor.style == "bar", editor.legend == "right"
+        markers == 11, editor.edits == 2, editor.style == "bar", editor.legend == "right"
       else { fail("stop") }
       let result =
         "live-chart PASS mode=\(mode) markers=\(markers) edits=\(editor.edits) closed=true"
