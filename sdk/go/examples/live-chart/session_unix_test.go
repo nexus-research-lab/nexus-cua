@@ -23,10 +23,13 @@ import (
 // A synthetic sidecar exercises the unmodified Go client, frame I/O, revision
 // gate and the host worker even when no graphical desktop is available.
 type chartServer struct {
-	t       *testing.T
-	version int
-	writes  []string
-	closed  bool
+	t          *testing.T
+	version    int
+	writes     []string
+	closed     bool
+	dropReply  bool
+	lostID     string
+	reconciled bool
 }
 
 func (s *chartServer) view() cua.WindowObservation {
@@ -70,6 +73,7 @@ func (s *chartServer) respond(conn net.Conn) {
 					Kind string
 					Ref  string `json:"element_ref"`
 				}
+				QueryID     string `json:"request_id"`
 				Window      string `json:"window_ref"`
 				Observation string `json:"observation_id"`
 				Session     string `json:"session_id"`
@@ -82,7 +86,12 @@ func (s *chartServer) respond(conn net.Conn) {
 		return
 	}
 	input := request.Command.Input
-	if s.closed || input.Session != "grant" || input.Pixels || (request.Command.Operation != "close_session" && input.Window != "chart") {
+	if request.Command.Operation == "reconcile_mutation" {
+		if !s.closed || s.reconciled || s.lostID == "" || input.QueryID != s.lostID {
+			s.t.Error("expected a single read of the lost request after revocation")
+			return
+		}
+	} else if s.closed || input.Session != "grant" || input.Pixels || (request.Command.Operation != "close_session" && input.Window != "chart") {
 		s.t.Error("scope violation")
 		return
 	}
@@ -98,6 +107,10 @@ func (s *chartServer) respond(conn net.Conn) {
 			return
 		}
 		s.writes = append(s.writes, key)
+		if s.dropReply && key == "line" {
+			s.lostID = request.ID
+			return
+		}
 		result["result_type"] = "action_performed"
 		view := s.view()
 		result["data"] = cua.ActionOutput{
@@ -105,6 +118,10 @@ func (s *chartServer) respond(conn net.Conn) {
 			EffectStatus: cua.ActionEffectUnverified, EvidenceKind: cua.ActionEvidenceDispatchAcceptance,
 			ForegroundRestoration: cua.ForegroundRestorationNotRequested,
 		}
+	case "reconcile_mutation":
+		s.reconciled = true
+		result["result_type"] = "mutation_reconciled"
+		result["data"] = cua.MutationReconciliation{RequestID: cua.RequestID(s.lostID), RuntimeEpoch: "fixture", Admission: cua.MutationAdmissionAdmitted, Disposition: cua.MutationDispositionIndeterminate}
 	case "close_session":
 		result["result_type"] = "acknowledged"
 		s.closed = true
@@ -123,6 +140,11 @@ func (s *chartServer) respond(conn net.Conn) {
 }
 
 func TestChartTurnSequence(t *testing.T) {
+	t.Run("stop_preview", func(t *testing.T) { exerciseChart(t, false) })
+	t.Run("lost_receipt", func(t *testing.T) { exerciseChart(t, true) })
+}
+
+func exerciseChart(t *testing.T, dropReply bool) {
 	// Short private root keeps the endpoint within macOS's Unix path limit.
 	root, err := os.MkdirTemp("/tmp", "chart-test-")
 	if err != nil {
@@ -138,7 +160,7 @@ func TestChartTurnSequence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := &chartServer{t: t}
+	server := &chartServer{t: t, dropReply: dropReply}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -207,13 +229,25 @@ func TestChartTurnSequence(t *testing.T) {
 	send("begin", 5, 0, false)
 	send("revise", 5, 1, true, "line")
 	last := expect("preview", "line")
+	want := []string{"bar", "right"}
+	if dropReply {
+		h.handle(command{Op: "accept", ticket: last})
+		expect("retired", "line")
+		if session.Pending() == "" {
+			t.Fatal("lost request identity was discarded")
+		}
+		if h.handle(command{Op: "begin", ticket: ticket{ID: 6}}) {
+			t.Fatal("retired grant reopened")
+		}
+		want = append(want, "line")
+	}
 	if err := session.Stop(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	h.handle(command{Op: "accept", ticket: last})
 	listener.Close()
 	<-done
-	if !server.closed || !slices.Equal(server.writes, []string{"bar", "right"}) {
+	if !server.closed || server.reconciled != dropReply || !slices.Equal(server.writes, want) {
 		t.Fatal("unexpected final state", server.writes, server.closed)
 	}
 }

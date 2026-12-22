@@ -224,10 +224,19 @@ final class Assistant: ObservableObject {
     case "failed" where phase == .connecting:
       status = "无法绑定图表窗口，请检查系统权限 (\(event.code ?? "unknown"))"
       return
-    case "interrupted":
+    case "retired":
       uncertain = event.unresolved == true
-      receipt = uncertain ? "上一步结果未知，已锁定修改" : "上一步被打断，请核实图表"
-      if uncertain { stop() }
+      if uncertain {
+        receipt = "上一步结果未知，已锁定修改"
+      } else if event.code == "not_dispatched" {
+        receipt = "上一步未派发"
+      } else {
+        receipt = "上一步已派发，请核实图表"
+      }
+      stop()
+      return
+    case "interrupted":
+      receipt = "上一步已派发，请核实图表"
     case "matched": receipt = "已读回 · " + Request.label(event.target ?? "")
     case "unchanged": receipt = "已经是" + Request.label(event.target ?? "") + "，未操作"
     default: break

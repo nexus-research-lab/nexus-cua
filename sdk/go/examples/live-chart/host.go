@@ -188,8 +188,14 @@ func (h *host) run(j job) error {
 			// Report uncertainty separately from presentation. A superseding
 			// revision must never erase evidence of a previous dispatch.
 			if h.session.Pending() != "" {
-				_, _ = h.session.Reconcile(context.Background())
-				report.Kind = "interrupted"
+				// A disconnected wait cannot recall an admitted operation.
+				// Retire this grant before querying the original identity.
+				// The stdin owner shares Stop's result and reports whether
+				// revocation was confirmed in its final response.
+				_ = h.session.Stop(context.Background())
+				outcome, _ := h.session.Reconcile(context.Background())
+				report.Kind = "retired"
+				report.Code = string(outcome.Disposition)
 				report.Unresolved = h.session.Pending() != ""
 				return h.emit(report)
 			}

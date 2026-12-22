@@ -9,7 +9,8 @@ file.
 
 - Add an opt-in macOS chart lab with a separate pointer, a small set of
   typed or locally dictated Chinese phrases, read-only guidance, explicit
-  selection grants and interruptible two-step edits. Run
+  selection grants and interruptible two-step edits. A lost mutation reply
+  retires the example grant before read-only reconciliation. Run
   `make live-chart-macos` from source.
 
 - Give trusted Go hosts a live session helper for read-only guidance,
