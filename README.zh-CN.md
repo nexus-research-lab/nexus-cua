@@ -97,7 +97,7 @@ python sdk/python/examples/quickstart.py \
 
 ### 实时图表协作（开发分支）
 
-在已解锁的 macOS 桌面执行 `make live-chart-macos`，体验「指一下 → 授权代做 → 中途改口 → 核对结果」。[图表实验室](tools/live-assist/README.md)使用真实 AppKit 控件，支持文字和可选的本机普通话听写，仅识别示例词表。此工具需要 Go 和 Swift，不包含在 v0.2.0 中。[完整开发计划](docs/prd/live-desktop-assistance.zh-CN.md)
+在已解锁的 macOS 桌面执行 `make live-chart-macos`，体验「指一下 → 授权代做 → 中途改口 → 核对结果」。[图表实验室](tools/live-assist/README.md)使用真实 AppKit 控件，支持文字和可选的本机普通话听写，仅识别示例词表。此工具需要 Go 和 Swift，不包含在 v0.2.0 中。[Nexus Assist 与 Nexus CUA 完整规划（提案）](docs/prd/live-desktop-assistance.zh-CN.md)
 
 ## 接入方式
 

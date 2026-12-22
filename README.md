@@ -140,7 +140,8 @@ On an unlocked Mac, run `make live-chart-macos` to try guidance, a scoped edit,
 a mid-task correction and readback with real AppKit controls. The optional
 [chart lab](tools/live-assist/README.md) uses a small Chinese phrase list and
 optional on-device Mandarin dictation. It needs Go and Swift and is separate
-from the v0.2.0 release.
+from the v0.2.0 release. The [Nexus Assist and CUA plan](docs/prd/live-desktop-assistance.zh-CN.md)
+(Chinese, non-normative) covers the proposed companion app and its distribution with Nexus.
 
 ## Integrations
 
