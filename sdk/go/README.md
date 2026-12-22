@@ -99,6 +99,29 @@ disturbing a newer turn. Begin, Pause, Stop and a new input retire the old
 stream. A final transcript is never a grant. The session holds a single
 stream identity and revision number. It does not collect audio or text.
 
+### Following a displayed control
+
+Use `tracker, err := turn.Track(targetA, targetB)` for a small, explicitly
+chosen set of controls in the same window. Each `tracker.Next()` makes one
+interactive read and returns a `*Delta` or an error. There is no background
+loop. The chart example samples only while a final hint is on screen.
+
+- Select one to eight distinct role/name pairs. Indexes are local to that
+  tracker in caller order. No AX strings, image data, or actionable refs
+  appear in the projection. Treat the remaining UI state as private.
+- A nil update means unchanged. A non-nil update with `Base == 0` replaces
+  the entire view. Otherwise replace each listed control only if the
+  receiver's revision equals `Base`. On a gap, discard the tracker and start
+  another. Omitted flags mean unavailable. Numeric fields default to zero
+  and only apply when `HasRange` is true.
+- Frame changes cause a full refresh. On incomplete, ambiguous or missing
+  controls clear the display. After an error the next successful sample is
+  a fresh baseline. New input, pause and stop invalidate the previous turn.
+- Like Guide, tracking supersedes any outstanding preview. Stop polling
+  before preparing a change. The SDK still reads an interactive AX/UIA tree
+  locally. This projection reduces presentation or model payloads only.
+  Limit the sampling interval and total count to the host's request budget.
+
 ### Opt-in native smoke test
 
 On macOS build and open a fresh [native fixture](../../fixtures/native/README.md)

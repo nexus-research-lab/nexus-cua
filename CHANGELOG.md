@@ -18,7 +18,8 @@ file.
   writes when its context is canceled. Draft or speech onset can retire
   the prior turn immediately. Unfinished revisions can point but cannot
   write. Verification can recover from temporary window loss within its
-  existing read budget.
+  existing read budget. The Go host can also track up to eight named
+  controls and receive only changed facts with no executable references.
 
 ### Fixed
 

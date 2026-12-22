@@ -115,8 +115,7 @@ func (g Goal) inspect(e cua.AccessibilityElement) (fact, bool, error) {
 		}
 	case cua.ActionSetRangeValue:
 		r := e.RangeValue
-		if r != nil && !math.IsInf(r.Minimum, 0) && !math.IsInf(r.Maximum, 0) &&
-			g.value >= r.Minimum && g.value <= r.Maximum && r.Value >= r.Minimum && r.Value <= r.Maximum {
+		if r != nil && validRange(r) && g.value >= r.Minimum && g.value <= r.Maximum {
 			return fact{number: r.Value, min: r.Minimum, max: r.Maximum}, r.Value == g.value, nil
 		}
 	}
@@ -145,4 +144,8 @@ func (g Goal) action(e cua.AccessibilityElement) (cua.Action, error) {
 		}
 	}
 	return nil, ErrUnsupported
+}
+
+func validRange(r *cua.AccessibilityRangeValue) bool {
+	return !math.IsInf(r.Minimum, 0) && !math.IsInf(r.Maximum, 0) && r.Value >= r.Minimum && r.Value <= r.Maximum
 }

@@ -43,6 +43,10 @@ func (s *chartServer) view() cua.WindowObservation {
 			Name:         labels[key], Role: "radiobutton", Enabled: true, Checked: &checked, Actions: []string{"select"},
 		})
 	}
+	// The control moves between the first two read-only snapshots.
+	if s.version == 2 {
+		o.Elements[0].ScreenBounds.X++
+	}
 	return o
 }
 
@@ -180,24 +184,28 @@ func TestChartTurnSequence(t *testing.T) {
 		}
 	}
 	send("begin", 1, 0, false)
-	send("revise", 1, 1, false, "bar")
+	h.handle(command{Op: "revise", ticket: ticket{ID: 1, Version: 1}, Final: true, Targets: []string{"bar"}})
 	expect("guide", "bar")
-	send("revise", 1, 2, true, "bar", "below")
+	expect("invalidated", "bar")
+	send("begin", 2, 0, false)
+	send("revise", 2, 1, false, "bar")
+	expect("guide", "bar")
+	send("revise", 2, 2, true, "bar", "below")
 	h.handle(command{Op: "accept", ticket: expect("preview", "bar")})
 	expect("matched", "bar")
 	stale := expect("preview", "below")
-	send("begin", 2, 0, false)
-	send("revise", 2, 1, true, "right")
-	h.handle(command{Op: "accept", ticket: stale})
-	send("revise", 1, 3, true, "below")
-	send("revise", 2, 2, true, "below")
-	h.handle(command{Op: "accept", ticket: expect("preview", "right")})
-	expect("matched", "right")
 	send("begin", 3, 0, false)
 	send("revise", 3, 1, true, "right")
-	expect("unchanged", "right")
+	h.handle(command{Op: "accept", ticket: stale})
+	send("revise", 2, 3, true, "below")
+	send("revise", 3, 2, true, "below")
+	h.handle(command{Op: "accept", ticket: expect("preview", "right")})
+	expect("matched", "right")
 	send("begin", 4, 0, false)
-	send("revise", 4, 1, true, "line")
+	send("revise", 4, 1, true, "right")
+	expect("unchanged", "right")
+	send("begin", 5, 0, false)
+	send("revise", 5, 1, true, "line")
 	last := expect("preview", "line")
 	if err := session.Stop(context.Background()); err != nil {
 		t.Fatal(err)

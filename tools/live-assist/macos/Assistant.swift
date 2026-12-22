@@ -235,7 +235,12 @@ final class Assistant: ObservableObject {
     guard phase == .ready, event.id == id, event.version == version else { return }
     clear()
     switch event.kind {
-    case "failed": status = "未能确认目标，已暂停 (\(event.code ?? "unknown"))"
+    case "invalidated":
+      lastGuide = nil
+      status = "控件已变化，指示已收起"
+    case "failed":
+      lastGuide = nil
+      status = "未能确认目标，已暂停 (\(event.code ?? "unknown"))"
     case "readonly": status = "当前只读，允许修改后请重新发出指令"
     case "guide", "preview": present(event)
     case "matched", "unchanged":
