@@ -325,16 +325,22 @@ impl FrameSlot {
             .latest
             .lock()
             .map_err(|_| unavailable("capture frame state is unavailable"))?;
-        let deadline = requested
-            + if latest.has_frame {
-                REFRESH_WAIT
-            } else {
-                FRAME_WAIT
-            };
         loop {
             if latest.stopped {
                 return Err(unavailable("capture stream target is unavailable"));
             }
+            if latest_only && latest.unavailable {
+                return Err(unavailable("capture target is suspended or blank"));
+            }
+            // A blank callback discards the previous buffer. Only a new
+            // complete frame can restore it. Use the original request time
+            // so repeated blanks cannot extend the first-frame budget.
+            let deadline = requested
+                + if latest.has_frame && !latest.unavailable {
+                    REFRESH_WAIT
+                } else {
+                    FRAME_WAIT
+                };
             let refreshed = latest.callback_at.is_some_and(|time| time >= requested);
             let remaining = deadline.saturating_duration_since(Instant::now());
             if latest_only || refreshed || remaining.is_zero() {
@@ -421,9 +427,34 @@ mod tests {
     }
 
     #[test]
+    fn transient_blank_requires_a_new_complete_frame() {
+        let slot = Arc::new(static_slot());
+        let producer = Arc::clone(&slot);
+        let worker = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(15));
+            {
+                let mut latest = producer.latest.lock().unwrap();
+                latest.has_frame = false;
+                latest.unavailable = true;
+                latest.callback_at = Some(Instant::now());
+            }
+            producer.changed.notify_all();
+            std::thread::sleep(REFRESH_WAIT + Duration::from_millis(25));
+            let mut latest = producer.latest.lock().unwrap();
+            latest.has_frame = true;
+            latest.unavailable = false;
+            latest.callback_at = Some(Instant::now());
+            producer.changed.notify_all();
+        });
+        assert!(slot.wait_for_frame(false).unwrap());
+        worker.join().unwrap();
+    }
+
+    #[test]
     fn suspended_target_never_reuses_cached_pixels_or_requests_a_fallback() {
         let slot = static_slot();
         slot.latest.lock().unwrap().unavailable = true;
         assert!(slot.wait_for_frame(true).is_err());
+        assert!(slot.wait_for_frame(false).is_err());
     }
 }

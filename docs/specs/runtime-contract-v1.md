@@ -469,7 +469,11 @@ An active stream retains its last complete frame. Observation waits at most one
 notifications invalidate it immediately. Preflight uses the latest available frame
 without a new-callback wait, alongside target identity/geometry validation. A
 first-frame timeout after one second falls back to one-shot capture for that
-request while retaining the stream. A stopped/unavailable stream is removed and
+request while retaining the stream. Blank or suspended samples discard the
+buffer immediately. Observation may wait for a new complete frame within
+one second of the original request. Persistent blank or suspended status
+fails without fallback. Preflight rejects that status immediately.
+A stopped/unavailable stream is removed and
 a subsequent observation can rebuild it. This changes no public wire fields.
 
 C7: `scroll` accepts an explicit normalized point and deltas only. The removed
