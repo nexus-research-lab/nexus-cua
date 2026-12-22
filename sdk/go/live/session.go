@@ -45,6 +45,7 @@ type Session struct {
 	lane    chan struct{} // one operation, no internal work queue
 	mu      sync.Mutex    // never held over IPC or a user callback
 	current *Turn
+	input   *Input
 	pending cua.RequestID
 	stopped chan struct{}
 	stopErr error
@@ -65,10 +66,11 @@ func bind(client runtimeClient, target Binding) *Session {
 // Turn is the lifetime of a single user instruction. A turn can contain
 // several individually previewed changes. Treat the value as non-copyable.
 type Turn struct {
-	session *Session
-	ctx     context.Context
-	cancel  context.CancelCauseFunc
-	preview *Preview // accessed only while holding the operation lane
+	session     *Session
+	ctx         context.Context
+	cancel      context.CancelCauseFunc
+	provisional bool
+	preview     *Preview // accessed only while holding the operation lane
 }
 
 // Begin supersedes earlier work including pending presentation delays. The host
@@ -82,12 +84,24 @@ func (s *Session) Begin(ctx context.Context) (*Turn, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if s.current != nil {
-		s.current.cancel(ErrSuperseded)
-	}
+	s.input = nil
+	return s.replaceLocked(ctx, false), nil
+}
+
+// replaceLocked is the single admission point for a new turn. Provisional
+// turns can locate controls, but can never prepare or dispatch changes.
+func (s *Session) replaceLocked(ctx context.Context, provisional bool) *Turn {
+	s.cancelLocked(ErrSuperseded)
 	ctx, cancel := context.WithCancelCause(ctx)
-	s.current = &Turn{session: s, ctx: ctx, cancel: cancel}
-	return s.current, nil
+	s.current = &Turn{session: s, ctx: ctx, cancel: cancel, provisional: provisional}
+	return s.current
+}
+
+func (s *Session) cancelLocked(reason error) {
+	if s.current != nil {
+		s.current.cancel(reason)
+		s.current = nil
+	}
 }
 
 // Context is canceled on replacement, pause, stop or parent cancellation.
@@ -98,10 +112,8 @@ func (t *Turn) Context() context.Context { return t.ctx }
 func (s *Session) Pause() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.current != nil {
-		s.current.cancel(ErrSuperseded)
-		s.current = nil
-	}
+	s.input = nil
+	s.cancelLocked(ErrSuperseded)
 }
 
 // Stop closes local admission first. It sends the revocation outside the
@@ -119,10 +131,8 @@ func (s *Session) Stop(ctx context.Context) error {
 		}
 	}
 	s.stopped = make(chan struct{})
-	if s.current != nil {
-		s.current.cancel(ErrStopped)
-		s.current = nil
-	}
+	s.input = nil
+	s.cancelLocked(ErrStopped)
 	s.mu.Unlock()
 	s.stopErr = s.client.CloseSession(ctx, s.target.SessionID, callLimit)
 	close(s.stopped)
@@ -157,6 +167,9 @@ func (t *Turn) check(writing bool) error {
 	}
 	if err := context.Cause(t.ctx); err != nil {
 		return err
+	}
+	if writing && t.provisional {
+		return ErrProvisional
 	}
 	if writing && s.pending != "" {
 		return ErrPending

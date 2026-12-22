@@ -24,6 +24,7 @@ type desktop struct {
 	reads, writes int
 	closed        atomic.Int32
 	observe       func(int, *cua.WindowObservation)
+	observeErr    func(int) error
 	perform       func(context.Context, cua.PerformActionInput) (cua.ActionOutput, *cua.ActionRequest, error)
 	disposition   cua.MutationDisposition
 }
@@ -46,6 +47,11 @@ func (d *desktop) ObserveWindow(_ context.Context, in cua.ObserveWindowInput, _ 
 		d.t.Error("unexpected observation scope")
 	}
 	d.reads++
+	if d.observeErr != nil {
+		if err := d.observeErr(d.reads); err != nil {
+			return cua.WindowObservation{}, err
+		}
+	}
 	o := observation(d.reads, false)
 	if d.observe != nil {
 		d.observe(d.reads, &o)
@@ -310,5 +316,46 @@ func TestSteeringWhileVerifyingDoesNotHideDispatch(t *testing.T) {
 	r, err := prepare(t, start(t, s)).Apply()
 	if !errors.Is(err, ErrSuperseded) || !r.Dispatched || r.Matched || d.writes != 1 {
 		t.Fatal("incorrect partial result", err)
+	}
+}
+
+func TestVerificationSurvivesOnlyTransientReadErrors(t *testing.T) {
+	for _, tc := range []struct {
+		code       cua.ErrorCode
+		retryable  bool
+		canRecover bool
+	}{
+		{cua.ErrorTargetUnavailable, true, true},
+		{cua.ErrorBusy, true, true},
+		{cua.ErrorTargetUnavailable, false, false},
+		{cua.ErrorPermissionRequired, true, false},
+		{cua.ErrorSessionUnavailable, true, false},
+		{cua.ErrorUserActive, true, false},
+	} {
+		t.Run(string(tc.code), func(t *testing.T) {
+			readErr := &cua.CUAError{Code: tc.code, Retryable: tc.retryable}
+			d := &desktop{t: t}
+			d.perform = func(context.Context, cua.PerformActionInput) (cua.ActionOutput, *cua.ActionRequest, error) {
+				return cua.ActionOutput{Dispatched: true}, nil, nil
+			}
+			d.observeErr = func(i int) error {
+				if i == 3 {
+					return readErr
+				}
+				return nil
+			}
+			d.observe = func(i int, o *cua.WindowObservation) { *o.Elements[0].Checked = i == 4 }
+			r, err := prepare(t, start(t, d.session())).Apply()
+			if d.writes != 1 || !r.Dispatched || r.Matched != tc.canRecover {
+				t.Fatalf("delivery or verification wrong, writes=%d matched=%v err=%v", d.writes, r.Matched, err)
+			}
+			if tc.canRecover {
+				if err != nil || d.reads != 4 {
+					t.Fatal("no read-only recovery", err)
+				}
+			} else if !errors.Is(err, ErrUnverified) || !errors.Is(err, readErr) || d.reads != 3 {
+				t.Fatal("unexpected retry or missing evidence", err)
+			}
+		})
 	}
 }

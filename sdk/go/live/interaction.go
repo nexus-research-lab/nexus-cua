@@ -185,7 +185,8 @@ func (t *Turn) verify(goal Goal, first *cua.WindowObservation) error {
 	ctx, cancel := context.WithTimeout(t.ctx, 1500*time.Millisecond)
 	defer cancel()
 	obs := first
-	for i, delay := range []time.Duration{0, 50, 100, 200, 400, 400} {
+	delays := [...]time.Duration{0, 50, 100, 200, 400, 400}
+	for i, delay := range delays {
 		if i > 0 {
 			timer := time.NewTimer(delay * time.Millisecond)
 			select {
@@ -199,6 +200,13 @@ func (t *Turn) verify(goal Goal, first *cua.WindowObservation) error {
 		if obs == nil {
 			next, err := t.observe(ctx)
 			if err != nil {
+				// AX may temporarily lose the window during a repaint. Only
+				// repeat this read under the same grant and exact reference.
+				var remote *cua.CUAError
+				if i+1 < len(delays) && errors.As(err, &remote) && remote.Retryable &&
+					(remote.Code == cua.ErrorTargetUnavailable || remote.Code == cua.ErrorBusy) {
+					continue
+				}
 				return errors.Join(ErrUnverified, err)
 			}
 			obs = &next

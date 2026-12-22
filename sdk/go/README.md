@@ -59,7 +59,9 @@ if err != nil { return err }
 - Inspect the receipt even on error. A state match with no dispatch is a
   successful no-op. A delivered action with no match is unverified. After
   dispatch, at most six state checks run within 1.5 seconds, counting any
-  embedded observation. A missing match never triggers another mutation.
+  embedded observation. A retryable busy or temporarily unavailable window
+  can use the remaining read budget on the **same** reference. The SDK does
+  not refocus, replace the window, or repeat the mutation.
 - If `Pending()` returns an ID, preserve it in private host bookkeeping.
   `Reconcile` only queries the original mutation. Pending or unknown outcomes
   block further edits. Never send a replacement action to resolve uncertainty.
@@ -68,6 +70,34 @@ if err != nil { return err }
   runtime revocation outside the work lane. Cancellation of a socket alone
   cannot stop an admitted action. A failed close is unconfirmed. Dispose of
   the dedicated sidecar under supervisor policy if necessary.
+
+### Interrupting with draft or voice input
+
+Call `StartInput` **at onset**, before waiting for a transcript or model.
+Retain its pointer with that particular utterance. Use increasing revisions
+starting at one, including a new number for the final result. The example
+assumes the host already mapped each phrase to a target.
+
+```go
+input, err := session.StartInput(ctx)
+if err != nil { return err }
+partial, err := input.Revise(1, false)
+if err != nil { return err }
+marker, err := partial.Guide(target) // Prepare returns ErrProvisional.
+if err != nil { return err }
+_ = marker // Render only while partial.Context() is current.
+final, err := input.Revise(2, true) // Retires the partial and seals input.
+if err != nil { return err }
+// Only if the user requested this change and the host permits it:
+preview, err := final.Prepare(live.Selected(target))
+if err != nil { return err }
+_ = preview // Present, then Apply once as above.
+```
+
+A stale, repeated, or post-final revision returns `ErrSuperseded` without
+disturbing a newer turn. Begin, Pause, Stop and a new input retire the old
+stream. A final transcript is never a grant. The session holds a single
+stream identity and revision number. It does not collect audio or text.
 
 ### Opt-in native smoke test
 

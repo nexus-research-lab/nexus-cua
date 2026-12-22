@@ -10,7 +10,10 @@ file.
 - Give trusted Go hosts a live session helper for read-only guidance,
   interruptible action previews, verified semantic changes and same-request
   reconciliation. The Go IPC client now also interrupts pending reads and
-  writes when its context is canceled.
+  writes when its context is canceled. Draft or speech onset can retire
+  the prior turn immediately. Unfinished revisions can point but cannot
+  write. Verification can recover from temporary window loss within its
+  existing read budget.
 
 ### Fixed
 
