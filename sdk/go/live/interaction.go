@@ -32,7 +32,11 @@ func (t *Turn) readWindow(ctx context.Context, in cua.ObserveWindowInput) (cua.W
 	s := t.session
 	in.SessionID, in.WindowRef = s.target.SessionID, s.target.WindowRef
 	obs, err := s.client.ObserveWindow(ctx, in, callLimit)
+	err = s.recordAuthority(err)
 	if interrupted := t.check(false); interrupted != nil {
+		if errors.Is(err, ErrNewGrant) {
+			return cua.WindowObservation{}, errors.Join(interrupted, err)
+		}
 		return cua.WindowObservation{}, interrupted
 	}
 	if err != nil {
@@ -170,7 +174,7 @@ func (t *Turn) dispatch(id cua.ObservationID, action cua.Action, goal Goal) (Rec
 			s.pending = unknown.Request.RequestID()
 			s.mu.Unlock()
 		}
-		return r, err
+		return r, s.recordAuthority(err)
 	}
 	if err := t.check(false); err != nil {
 		return r, err

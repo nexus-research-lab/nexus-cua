@@ -40,6 +40,22 @@ enum Request: Equatable {
     }
   }
 
+  static func currentValue(_ key: String) -> String {
+    switch key {
+    case "bar", "line": return "当前是" + label(key)
+    default: return "当前" + label(key)
+    }
+  }
+
+  static func preview(_ key: String) -> String {
+    switch key {
+    case "above": return "准备把图例移到上方"
+    case "below": return "准备把图例移到下方"
+    case "right": return "准备把图例移到右侧"
+    default: return "准备改成" + label(key)
+    }
+  }
+
   static func label(_ key: String) -> String {
     switch key {
     case "line": return "折线图"

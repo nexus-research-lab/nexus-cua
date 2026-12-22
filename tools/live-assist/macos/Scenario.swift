@@ -1,7 +1,8 @@
 import AppKit
 
 /// Opt-in acceptance script. No microphone, global keyboard or injected mouse
-/// events. All changes must arrive as real AX actions from the sidecar.
+/// events. The overlay test uses the real sidecar. The offline test sends
+/// the same fixed requests to controls in its own hidden window.
 @MainActor
 final class Scenario {
   private let assistant: Assistant
@@ -54,6 +55,7 @@ final class Scenario {
       assistant.submit("柱形图在哪")
     case (.point, "guide"):
       checkMarker("bar")
+      guard event.current != true, assistant.status.contains("选择") else { fail("guide_answer") }
       guard editor.edits == 0 else { fail("pointer_wrote") }
       stage = .denied
       assistant.submit("帮我改成这个")
@@ -101,10 +103,12 @@ final class Scenario {
       assistant.submit("现在是什么图")
     case (.style, "guide"):
       checkMarker("bar")
+      guard event.current == true, assistant.status == "当前是柱形图" else { fail("style_answer") }
       stage = .legend
       assistant.submit("图例现在在哪")
     case (.legend, "guide"):
       checkMarker("right")
+      guard event.current == true, assistant.status == "当前图例在右侧" else { fail("legend_answer") }
       stage = .noOp
       assistant.submit("图例放右边")
     case (.noOp, "unchanged"):

@@ -33,6 +33,11 @@ file.
 
 ### Fixed
 
+- Withhold new live edits after a native takeover, including delayed
+  responses and takeovers discovered by reconciliation. Distinguish the
+  chart's current selection from a proposed action and show when a new
+  grant is needed.
+
 - Revalidate checkbox, selection and disclosure state on the native actor
   before acting, including an intervening manual edit. macOS mixed checkbox
   values are reported as unavailable. The driver chooses a single selection

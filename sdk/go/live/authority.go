@@ -37,3 +37,30 @@ func Manifest(app cua.DiscoveryRef, ttlSeconds uint32, actions ...cua.ActionKind
 	}
 	return scope, nil
 }
+
+// ErrNewGrant means the runtime reported user takeover, lost input monitoring
+// or a closed session. This binding never admits further edits. Read-only
+// queries remain possible subject to runtime authority.
+var ErrNewGrant = errors.New("live: a fresh authorized session is required for changes")
+
+func grantEnded(code cua.ErrorCode) bool {
+	return code == cua.ErrorUserActive || code == cua.ErrorSessionUnavailable
+}
+
+// A takeover applies to the whole session, including any newer turn that
+// arrived before the old response. A single unsupported action or temporary
+// idle wait must not retire other explicitly granted semantic actions.
+func (s *Session) recordAuthority(err error) error {
+	var remote *cua.CUAError
+	if err == nil || !errors.As(err, &remote) {
+		return err
+	}
+	monitorLost := remote.Code == cua.ErrorDriverFailure && remote.RecoveryAction != nil && *remote.RecoveryAction == "request_new_bounded_session"
+	if !grantEnded(remote.Code) && !monitorLost {
+		return err
+	}
+	s.mu.Lock()
+	s.editsBlocked = true
+	s.mu.Unlock()
+	return errors.Join(ErrNewGrant, err)
+}

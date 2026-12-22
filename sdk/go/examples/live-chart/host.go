@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -36,6 +37,8 @@ type event struct {
 	Code       string       `json:"code,omitempty"`
 	Target     string       `json:"target,omitempty"`
 	Marker     *live.Marker `json:"marker,omitempty"`
+	Current    bool         `json:"current,omitempty"`
+	Unverified bool         `json:"unverified,omitempty"`
 	Unresolved bool         `json:"unresolved,omitempty"`
 }
 
@@ -159,7 +162,13 @@ func (h *host) work() {
 		if j.turn.Context().Err() != nil {
 			continue
 		}
-		if err := h.run(j); err != nil && j.turn.Context().Err() == nil {
+		err := h.run(j)
+		if errors.Is(err, live.ErrNewGrant) {
+			// A late takeover invalidates the grant even for a newer command.
+			_ = h.session.Stop(context.Background())
+			_ = h.emit(event{ticket: j.ticket, Kind: "grant_required", Code: reason(err),
+				Unverified: errors.Is(err, live.ErrUnverified)})
+		} else if err != nil && j.turn.Context().Err() == nil {
 			_ = h.emit(event{ticket: j.ticket, Kind: "failed", Code: reason(err)})
 		}
 	}
@@ -210,6 +219,9 @@ func (h *host) run(j job) error {
 				return h.emit(report)
 			}
 			if receipt.Dispatched {
+				if errors.Is(err, live.ErrNewGrant) {
+					return errors.Join(live.ErrUnverified, err)
+				}
 				report.Kind = "interrupted"
 				return h.emit(report)
 			}

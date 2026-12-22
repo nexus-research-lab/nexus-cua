@@ -80,6 +80,13 @@ if err != nil { return err }
 - If `Pending()` returns an ID, preserve it in private host bookkeeping.
   `Reconcile` only queries the original mutation. Pending or unknown outcomes
   block further edits. Never send a replacement action to resolve uncertainty.
+- `errors.Is(err, live.ErrNewGrant)` means the binding has lost edit
+  authority. The original typed runtime error is preserved. Native takeover,
+  lost input monitoring or a dead session prevent subsequent edit previews,
+  including after a new instruction. Reconciliation can also reveal takeover.
+  The SDK still permits readback under any remaining runtime authority.
+  A transient busy response does not latch takeover. Never reopen or resume
+  automatically. Obtain explicit authority and bind a fresh session.
 - Invoke `Stop` with an independent context from the host stop handler. This
   closes local admission immediately, cancels outstanding I/O and requests
   runtime revocation outside the work lane. Cancellation of a socket alone

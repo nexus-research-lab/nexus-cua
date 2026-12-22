@@ -246,21 +246,31 @@ final class Assistant: ObservableObject {
     case "failed" where phase == .connecting:
       status = "无法绑定图表窗口，请检查系统权限 (\(event.code ?? "unknown"))"
       return
+    case "grant_required":
+      if event.unverified == true {
+        receipt = "上一步已发出，重新授权前请先核对图表"
+      } else if event.code == "user_active" {
+        receipt = "你已接管，继续修改需要重新授权"
+      } else {
+        receipt = "本次授权已失效，请重新开始"
+      }
+      stop()
+      return
     case "retired":
       uncertain = event.unresolved == true
       if uncertain {
         receipt = "上一步结果未知，已锁定修改"
       } else if event.code == "not_dispatched" {
-        receipt = "上一步未派发"
+        receipt = "上一步没有执行"
       } else {
-        receipt = "上一步已派发，请核实图表"
+        receipt = "已尝试修改，请核对图表"
       }
       stop()
       return
     case "interrupted":
-      receipt = "上一步已派发，请核实图表"
-    case "matched": receipt = "已读回 · " + Request.label(event.target ?? "")
-    case "unchanged": receipt = "已经是" + Request.label(event.target ?? "") + "，未操作"
+      receipt = "已尝试修改，请核对图表"
+    case "matched": receipt = "上次核对 · " + Request.label(event.target ?? "")
+    case "unchanged": receipt = Request.currentValue(event.target ?? "") + "，无需修改"
     default: break
     }
     guard phase == .ready, event.id == id, event.version == version else { return }
@@ -293,8 +303,13 @@ final class Assistant: ObservableObject {
       return
     }
     if !preview && !composing { lastGuide = target }
-    let name = Request.label(target)
-    status = preview ? "将选择「\(name)」，可随时改口" : "这里是「\(name)」"
+    if preview {
+      status = Request.preview(target) + "，随时可以改口"
+    } else if event.current == true {
+      status = Request.currentValue(target)
+    } else {
+      status = "这里可以选择「" + Request.label(target) + "」"
+    }
     let delay = preview ? pace.delay : .seconds(4)
     displayTimer = Task {
       do { try await Task.sleep(for: delay) } catch { return }
@@ -309,7 +324,7 @@ final class Assistant: ObservableObject {
         return
       }
       plan.clear()
-      status = "正在修改并读回…"
+      status = "正在修改并核对结果…"
       send(Command(op: "accept", id: id, version: version, step: event.step))
     }
   }

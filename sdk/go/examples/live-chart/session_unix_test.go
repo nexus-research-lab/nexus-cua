@@ -27,7 +27,7 @@ type chartServer struct {
 	version    int
 	writes     []string
 	closed     bool
-	dropReply  bool
+	lastStep   string
 	lostID     string
 	reconciled bool
 }
@@ -104,8 +104,18 @@ func (s *chartServer) respond(conn net.Conn) {
 		return
 	}
 	result := map[string]any{}
+	outcome := map[string]any{"status": "success", "result": result}
+	takeover := func() {
+		outcome = map[string]any{"status": "error", "error": cua.CUAError{
+			Code: cua.ErrorUserActive, Message: "takeover", MutationStatus: cua.MutationNotDispatched,
+		}}
+	}
 	switch request.Command.Operation {
 	case "observe_window":
+		if s.lastStep == "takeover_during_readback" && slices.Contains(s.writes, "line") {
+			takeover()
+			break
+		}
 		result["result_type"] = "window_observed"
 		result["data"] = s.view()
 	case "perform_action":
@@ -114,15 +124,23 @@ func (s *chartServer) respond(conn net.Conn) {
 			s.t.Error("invalid dispatch or stale reference")
 			return
 		}
+		if s.lastStep == "takeover" && key == "line" {
+			takeover()
+			break
+		}
 		s.writes = append(s.writes, key)
-		if s.dropReply && key == "line" {
+		if s.lastStep == "lost_receipt" && key == "line" {
 			s.lostID = request.ID
 			return
 		}
 		result["result_type"] = "action_performed"
-		view := s.view()
+		var after *cua.WindowObservation
+		if s.lastStep != "takeover_during_readback" || key != "line" {
+			view := s.view()
+			after = &view
+		}
 		result["data"] = cua.ActionOutput{
-			Observation: &view, Dispatched: true, DeliveryMode: cua.DeliverySemantic,
+			Observation: after, Dispatched: true, DeliveryMode: cua.DeliverySemantic,
 			EffectStatus: cua.ActionEffectUnverified, EvidenceKind: cua.ActionEvidenceDispatchAcceptance,
 			ForegroundRestoration: cua.ForegroundRestorationNotRequested,
 		}
@@ -137,7 +155,7 @@ func (s *chartServer) respond(conn net.Conn) {
 		s.t.Error("unexpected action", request.Command.Operation)
 		return
 	}
-	data, err := json.Marshal(map[string]any{"protocol_version": cua.ProtocolVersion, "request_id": request.ID, "outcome": map[string]any{"status": "success", "result": result}})
+	data, err := json.Marshal(map[string]any{"protocol_version": cua.ProtocolVersion, "request_id": request.ID, "outcome": outcome})
 	if err != nil {
 		s.t.Error(err)
 		return
@@ -148,11 +166,12 @@ func (s *chartServer) respond(conn net.Conn) {
 }
 
 func TestChartTurnSequence(t *testing.T) {
-	t.Run("stop_preview", func(t *testing.T) { exerciseChart(t, false) })
-	t.Run("lost_receipt", func(t *testing.T) { exerciseChart(t, true) })
+	for _, lastStep := range []string{"stop_preview", "lost_receipt", "takeover", "takeover_during_readback"} {
+		t.Run(lastStep, func(t *testing.T) { exerciseChart(t, lastStep) })
+	}
 }
 
-func exerciseChart(t *testing.T, dropReply bool) {
+func exerciseChart(t *testing.T, lastStep string) {
 	// Short private root keeps the endpoint within macOS's Unix path limit.
 	root, err := os.MkdirTemp("/tmp", "chart-test-")
 	if err != nil {
@@ -168,7 +187,7 @@ func exerciseChart(t *testing.T, dropReply bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := &chartServer{t: t, dropReply: dropReply}
+	server := &chartServer{t: t, lastStep: lastStep}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -200,6 +219,9 @@ func exerciseChart(t *testing.T, dropReply bool) {
 		case e := <-events:
 			if e.Kind != kind || e.Target != key {
 				t.Fatalf("wanted %s %s, got %s %s %s", kind, key, e.Kind, e.Target, e.Code)
+			}
+			if kind == "grant_required" && e.Unverified != (lastStep == "takeover_during_readback") {
+				t.Fatal("lost distinction between takeover before dispatch and while reading back")
 			}
 			return e.ticket
 		case <-time.After(2 * time.Second):
@@ -246,7 +268,17 @@ func exerciseChart(t *testing.T, dropReply bool) {
 	send("revise", 7, 1, true, "line")
 	last := expect("preview", "line")
 	want := []string{"bar", "right"}
-	if dropReply {
+	if lastStep == "takeover" || lastStep == "takeover_during_readback" {
+		if lastStep == "takeover_during_readback" {
+			want = append(want, "line")
+		}
+		h.handle(command{Op: "accept", ticket: last})
+		expect("grant_required", "")
+		if h.handle(command{Op: "begin", ticket: ticket{ID: 8}}) {
+			t.Fatal("user takeover did not retire the grant")
+		}
+	}
+	if lastStep == "lost_receipt" {
 		h.handle(command{Op: "accept", ticket: last})
 		expect("retired", "line")
 		if session.Pending() == "" {
@@ -263,7 +295,7 @@ func exerciseChart(t *testing.T, dropReply bool) {
 	h.handle(command{Op: "accept", ticket: last})
 	listener.Close()
 	<-done
-	if !server.closed || server.reconciled != dropReply || !slices.Equal(server.writes, want) {
+	if !server.closed || server.reconciled != (lastStep == "lost_receipt") || !slices.Equal(server.writes, want) {
 		t.Fatal("unexpected final state", server.writes, server.closed)
 	}
 }

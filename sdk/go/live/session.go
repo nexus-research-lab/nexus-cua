@@ -49,15 +49,16 @@ type Binding struct {
 // Session owns one window. The host may steer or stop it while a read, preview
 // or write is underway. Only the latest intent can admit a new action.
 type Session struct {
-	client  Client
-	target  Binding
-	lane    chan struct{} // one operation, no internal work queue
-	mu      sync.Mutex    // never held over IPC or a user callback
-	current *Turn
-	input   *Input
-	pending cua.RequestID
-	stopped chan struct{}
-	stopErr error
+	client       Client
+	target       Binding
+	lane         chan struct{} // one operation, no internal work queue
+	mu           sync.Mutex    // never held over IPC or a user callback
+	current      *Turn
+	input        *Input
+	pending      cua.RequestID
+	editsBlocked bool
+	stopped      chan struct{}
+	stopErr      error
 }
 
 // Bind adopts an existing dedicated session. Runtime authority is unchanged.
@@ -182,6 +183,9 @@ func (t *Turn) check(writing bool) error {
 	if writing && s.pending != "" {
 		return ErrPending
 	}
+	if writing && s.editsBlocked {
+		return ErrNewGrant
+	}
 	return nil
 }
 
@@ -206,12 +210,15 @@ func (s *Session) Reconcile(ctx context.Context) (cua.MutationReconciliation, er
 	if r.RequestID != id {
 		return r, errors.New("live: mismatched mutation identity")
 	}
-	if r.Admission == cua.MutationAdmissionAdmitted && (r.Disposition == cua.MutationDispositionSucceeded || r.Disposition == cua.MutationDispositionNotDispatched) {
-		s.mu.Lock()
-		if s.pending == id {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.pending == id && r.Admission == cua.MutationAdmissionAdmitted {
+		if r.ErrorCode != nil && grantEnded(*r.ErrorCode) {
+			s.editsBlocked = true
+		}
+		if r.Disposition == cua.MutationDispositionSucceeded || r.Disposition == cua.MutationDispositionNotDispatched {
 			s.pending = ""
 		}
-		s.mu.Unlock()
 	}
 	return r, nil
 }

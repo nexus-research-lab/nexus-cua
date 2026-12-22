@@ -30,5 +30,5 @@ struct Event: Decodable {
   let kind: String
   let code, target: String?
   let marker: Marker?
-  let unresolved: Bool?
+  let current, unverified, unresolved: Bool?
 }

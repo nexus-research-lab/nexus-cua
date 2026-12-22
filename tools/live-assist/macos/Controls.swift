@@ -7,8 +7,10 @@ struct Controls: View {
     VStack(alignment: .leading, spacing: 12) {
       HStack(spacing: 10) {
         Image(systemName: "cursorarrow.rays").font(.title3.weight(.medium)).foregroundStyle(.tint)
-        Text("实时桌面协作").font(.headline)
-        Text("图表示例").foregroundStyle(.secondary)
+        Text("图表助手").font(.headline)
+        if assistant.phase == .ready {
+          Text(assistant.edit ? "仅可修改示例图表" : "只读指引").foregroundStyle(.secondary)
+        }
         Spacer()
         if assistant.canRestart {
           Button("重新开始") { assistant.connect() }
@@ -30,7 +32,7 @@ struct Controls: View {
         }
       }
       HStack(spacing: 8) {
-        TextField("输入指令，回车提交", text: Binding(get: { assistant.draft }, set: assistant.type))
+        TextField("试试「图例现在在哪」，回车提交", text: Binding(get: { assistant.draft }, set: assistant.type))
           .textFieldStyle(.roundedBorder)
           .disabled(assistant.listening)
           .onSubmit { assistant.submit(assistant.draft) }

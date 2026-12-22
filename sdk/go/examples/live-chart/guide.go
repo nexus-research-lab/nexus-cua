@@ -66,7 +66,7 @@ func (h *host) guide(j job) error {
 			return err
 		}
 	}
-	report := event{ticket: j.ticket, Kind: "guide", Target: keys[index],
+	report := event{ticket: j.ticket, Kind: "guide", Target: keys[index], Current: j.Query != "",
 		Marker: &live.Marker{Window: initial.Window, Control: initial.Controls[index].Bounds}}
 	if err := h.emit(report); err != nil || !j.Final {
 		return err
