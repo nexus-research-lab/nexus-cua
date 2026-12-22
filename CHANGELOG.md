@@ -21,6 +21,8 @@ file.
   write. Verification can recover from temporary window loss within its
   existing read budget. The Go host can also track up to eight named
   controls and receive only changed facts with no executable references.
+  Build read-only or explicitly scoped semantic grants with `live.Manifest`
+  and bind an existing SDK client or trusted host wrapper with `live.Bind`.
 
 ### Fixed
 

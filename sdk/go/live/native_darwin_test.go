@@ -38,10 +38,13 @@ func TestNativeGuideSteerVerifyAndStop(t *testing.T) {
 	}
 	open := func(writable bool) (*live.Session, cua.SessionID) {
 		t.Helper()
-		manifest := cua.CapabilityManifest{ApplicationRefs: []cua.DiscoveryRef{app.DiscoveryRef}, Mode: cua.PermissionReadOnly, AllowedActions: []cua.ActionKind{}, TTLSeconds: 30}
+		var actions []cua.ActionKind
 		if writable {
-			manifest.Mode = cua.PermissionBounded
-			manifest.AllowedActions = []cua.ActionKind{cua.ActionToggleElement, cua.ActionSetRangeValue}
+			actions = []cua.ActionKind{cua.ActionToggleElement, cua.ActionSetRangeValue}
+		}
+		manifest, err := live.Manifest(app.DiscoveryRef, 30, actions...)
+		if err != nil {
+			t.Fatal(err)
 		}
 		lease, err := client.OpenSession(ctx, cua.OpenSessionInput{Manifest: manifest}, timeout)
 		if err != nil {

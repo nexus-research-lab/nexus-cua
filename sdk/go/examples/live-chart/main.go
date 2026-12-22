@@ -67,13 +67,13 @@ func openChart(ctx context.Context, allowEdit bool) (*live.Session, error) {
 	if err != nil || !os.SameFile(candidate, chart) {
 		return nil, live.ErrChanged
 	}
-	manifest := cua.CapabilityManifest{
-		ApplicationRefs: []cua.DiscoveryRef{app.DiscoveryRef},
-		Mode:            cua.PermissionReadOnly, AllowedActions: []cua.ActionKind{}, TTLSeconds: 600,
-	}
+	var actions []cua.ActionKind
 	if allowEdit {
-		manifest.Mode = cua.PermissionBounded
-		manifest.AllowedActions = []cua.ActionKind{cua.ActionSelectElement}
+		actions = []cua.ActionKind{cua.ActionSelectElement}
+	}
+	manifest, err := live.Manifest(app.DiscoveryRef, 600, actions...)
+	if err != nil {
+		return nil, err
 	}
 	lease, err := client.OpenSession(ctx, cua.OpenSessionInput{Manifest: manifest}, timeout)
 	if err != nil {

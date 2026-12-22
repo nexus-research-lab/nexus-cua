@@ -81,7 +81,11 @@ func (d *desktop) ReconcileMutation(_ context.Context, id cua.RequestID, _, _ ti
 }
 
 func (d *desktop) session() *Session {
-	return bind(d, Binding{SessionID: "session", WindowRef: "window", ObserveAfter: true})
+	s, err := Bind(d, Binding{SessionID: "session", WindowRef: "window", ObserveAfter: true})
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	return s
 }
 
 func start(t *testing.T, s *Session) *Turn {

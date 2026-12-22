@@ -6,6 +6,7 @@ package live
 import (
 	"context"
 	"errors"
+	"reflect"
 	"sync"
 	"time"
 
@@ -22,7 +23,12 @@ var (
 
 const callLimit = 3 * time.Second
 
-type runtimeClient interface {
+// Client is the minimal trusted host interface. A *cua.Client implements it.
+// Wrappers can add host approval or bookkeeping without exposing transport
+// credentials, opening another session, or replaying a pending mutation.
+// They must preserve *cua.MutationIndeterminateError with its original
+// ActionRequest, and let CloseSession run independently of PerformAction.
+type Client interface {
 	ObserveWindow(context.Context, cua.ObserveWindowInput, time.Duration) (cua.WindowObservation, error)
 	PerformAction(context.Context, cua.PerformActionInput, time.Duration) (cua.ActionOutput, *cua.ActionRequest, error)
 	ReconcileMutation(context.Context, cua.RequestID, time.Duration, time.Duration) (cua.MutationReconciliation, error)
@@ -40,7 +46,7 @@ type Binding struct {
 // Session owns one window. The host may steer or stop it while a read, preview
 // or write is underway. Only the latest intent can admit a new action.
 type Session struct {
-	client  runtimeClient
+	client  Client
 	target  Binding
 	lane    chan struct{} // one operation, no internal work queue
 	mu      sync.Mutex    // never held over IPC or a user callback
@@ -52,15 +58,12 @@ type Session struct {
 }
 
 // Bind adopts an existing dedicated session. Runtime authority is unchanged.
-func Bind(client *cua.Client, target Binding) (*Session, error) {
-	if client == nil || target.SessionID == "" || target.WindowRef == "" {
+func Bind(client Client, target Binding) (*Session, error) {
+	v := reflect.ValueOf(client)
+	if client == nil || (v.Kind() == reflect.Pointer && v.IsNil()) || target.SessionID == "" || target.WindowRef == "" {
 		return nil, errors.New("live: client, session and exact window are required")
 	}
-	return bind(client, target), nil
-}
-
-func bind(client runtimeClient, target Binding) *Session {
-	return &Session{client: client, target: target, lane: make(chan struct{}, 1)}
+	return &Session{client: client, target: target, lane: make(chan struct{}, 1)}, nil
 }
 
 // Turn is the lifetime of a single user instruction. A turn can contain

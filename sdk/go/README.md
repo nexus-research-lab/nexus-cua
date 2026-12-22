@@ -28,6 +28,21 @@ and one exact window. Start with a read-only grant for guidance. A different
 grant requires a new binding. The host owns consent, including any distinction
 between previewing and actually changing a setting.
 
+Use `live.Manifest(app.DiscoveryRef, ttlSeconds)` to propose a **read-only**
+grant. For editing, supply only the explicitly approved subset of
+`ActionSelectElement`, `ActionToggleElement`, `ActionSetExpanded` or
+`ActionSetRangeValue` after the TTL. Duplicates and other actions fail
+closed. The helper never requests foreground input, display capture or
+clipboard access. It does not contact the runtime. Revalidate the selected
+application and cap the remaining consent lifetime to the negotiated limit
+before opening the session. No TTL remains if less than a second is left.
+
+`Bind` accepts a `*cua.Client` or a host implementing the four methods of
+[`live.Client`](live/session.go). A wrapper must preserve the original
+indeterminate error and request identity, support read-only
+`ReconcileMutation`, and allow concurrent `CloseSession` while a mutation
+is pending. A method that resubmits an action is unsuitable for this lookup.
+
 ```go
 // After discovery, OpenSession, ListWindows and GetCapabilities.
 session, err := live.Bind(client, live.Binding{
