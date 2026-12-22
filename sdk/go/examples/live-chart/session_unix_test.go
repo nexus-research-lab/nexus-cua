@@ -38,8 +38,16 @@ func (s *chartServer) view() cua.WindowObservation {
 		ObservationID: cua.ObservationID(fmt.Sprint(s.version)), WindowRef: "chart",
 		WindowScreenBounds: cua.ScreenRect{Width: 824, Height: 448}, ElementsComplete: true,
 	}
-	for i, key := range []string{"bar", "below", "right", "line"} {
-		checked := slices.Contains(s.writes, key)
+	style, legend := "line", "above"
+	for _, key := range s.writes {
+		if key == "bar" || key == "line" {
+			style = key
+		} else {
+			legend = key
+		}
+	}
+	for i, key := range []string{"bar", "below", "right", "line", "above"} {
+		checked := key == style || key == legend
 		o.Elements = append(o.Elements, cua.AccessibilityElement{
 			ElementRef:   cua.ElementRef(fmt.Sprintf("%d/%s", s.version, key)),
 			ScreenBounds: &cua.ScreenRect{X: 20, Y: float64(30*i + 10), Width: 100, Height: 18},
@@ -226,8 +234,16 @@ func exerciseChart(t *testing.T, dropReply bool) {
 	send("begin", 4, 0, false)
 	send("revise", 4, 1, true, "right")
 	expect("unchanged", "right")
-	send("begin", 5, 0, false)
-	send("revise", 5, 1, true, "line")
+	for index, query := range []string{"style", "legend"} {
+		id := uint64(5 + index)
+		send("begin", id, 0, false)
+		if !h.handle(command{Op: "revise", ticket: ticket{ID: id, Version: 1}, Final: true, Query: query}) {
+			t.Fatal("query rejected")
+		}
+		expect("guide", []string{"bar", "right"}[index])
+	}
+	send("begin", 7, 0, false)
+	send("revise", 7, 1, true, "line")
 	last := expect("preview", "line")
 	want := []string{"bar", "right"}
 	if dropReply {
@@ -236,7 +252,7 @@ func exerciseChart(t *testing.T, dropReply bool) {
 		if session.Pending() == "" {
 			t.Fatal("lost request identity was discarded")
 		}
-		if h.handle(command{Op: "begin", ticket: ticket{ID: 6}}) {
+		if h.handle(command{Op: "begin", ticket: ticket{ID: 8}}) {
 			t.Fatal("retired grant reopened")
 		}
 		want = append(want, "line")

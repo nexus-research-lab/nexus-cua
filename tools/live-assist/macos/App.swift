@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor
 final class Lab: NSObject, NSApplicationDelegate, NSWindowDelegate {
   private lazy var editor = ChartEditor()
-  private lazy var assistant = Assistant(editor)
+  private lazy var assistant = Assistant(editor, pointer: Pointer())
   private lazy var panel = NSPanel(
     contentRect: NSRect(x: 0, y: 0, width: 824, height: 162),
     styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)

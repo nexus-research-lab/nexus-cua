@@ -45,7 +45,8 @@ struct Controls: View {
           .disabled(assistant.draft.isEmpty || assistant.listening)
       }.controlSize(.large).disabled(assistant.phase != .ready)
       HStack(spacing: 8) {
-        ForEach(["柱形图在哪", "帮我改成这个", "改成柱形图，图例放下面", "等等，图例放右边", "改成折线图"], id: \.self) { phrase in
+        ForEach(["柱形图在哪", "帮我改成这个", "改成柱形图，图例放下面", "等等，图例放右边", "图例现在在哪", "改成折线图"], id: \.self) {
+          phrase in
           Button(phrase) { assistant.submit(phrase) }
         }
       }.controlSize(.small).disabled(assistant.phase != .ready)

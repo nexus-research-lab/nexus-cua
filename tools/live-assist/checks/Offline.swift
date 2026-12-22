@@ -41,13 +41,31 @@ enum Offline {
       ("图例放右边或下面", "right", .unknown), ("帮我改成这个", nil, .unknown),
       ("柱形图在哪？", nil, .point("bar")), ("帮我改成这个", "bar", .select(["bar"])),
       ("改成柱形图，图例放下面。", nil, .select(["bar", "below"])),
-      ("等等，图例放右边", nil, .select(["right"])), ("等等", nil, .pause),
+      ("图例现在在哪？", nil, .current("legend")), ("现在是什么图", nil, .current("style")),
+      ("等等，图例放右边", nil, .correctLegend("right")), ("等等", nil, .pause),
       ("停止", nil, .stop), ("清除标注", nil, .clear),
       ("改成柱形图" + String(repeating: " ", count: 520) + "不要", nil, .unknown),
     ]
     for (text, prior, expected) in cases {
       precondition(Request.parse(text, lastGuide: prior) == expected)
     }
+    var plan = ChartPlan()
+    let pair = Request.select(["bar", "below"])
+    let right = Request.select(["right"])
+    let correction = Request.correctLegend("right")
+    precondition(plan.resolve(pair, final: true, canEdit: true) == pair)
+    precondition(plan.resolve(correction, final: false, canEdit: true) == right)
+    precondition(plan.resolve(correction, final: true, canEdit: true) == .select(["bar", "right"]))
+    plan.clear()
+    precondition(plan.resolve(correction, final: true, canEdit: true) == right)
+    _ = plan.resolve(pair, final: true, canEdit: false)
+    precondition(plan.resolve(correction, final: true, canEdit: true) == right)
+    _ = plan.resolve(pair, final: true, canEdit: true)
+    precondition(plan.resolve(right, final: true, canEdit: true) == right)
+    _ = plan.resolve(pair, final: true, canEdit: true)
+    _ = plan.resolve(.current("legend"), final: true, canEdit: true)
+    precondition(plan.resolve(correction, final: true, canEdit: true) == right)
+
     let json =
       #"{"id":1,"version":3,"step":1,"kind":"preview","target":"right","marker":{"window":{"x":-930,"y":-110,"width":300,"height":600},"control":{"x":-900,"y":-100,"width":90,"height":30}}}"#
     let event = try JSONDecoder().decode(Event.self, from: Data(json.utf8))

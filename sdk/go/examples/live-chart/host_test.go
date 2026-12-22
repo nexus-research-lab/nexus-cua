@@ -1,8 +1,11 @@
 package main
 
 import (
+	"errors"
 	"testing"
 	"time"
+
+	"github.com/nexus-research-lab/nexus-cua/sdk/go/live"
 )
 
 func TestOnlyFixtureTargetsAndOrderedPairs(t *testing.T) {
@@ -37,5 +40,33 @@ func TestAcknowledgementIsBoundToOneDisplayedStep(t *testing.T) {
 	case <-wait:
 	case <-time.After(time.Second):
 		t.Fatal("missing acknowledgement")
+	}
+}
+
+func TestReadOnlyQuestionsRequireOneDefiniteSelection(t *testing.T) {
+	for _, query := range []string{"style", "legend"} {
+		if !(command{Query: query}).valid() {
+			t.Fatal("valid query rejected")
+		}
+		for _, msg := range []command{{Query: query, Edit: true}, {Query: query, Targets: []string{"bar"}}, {Query: query, ticket: ticket{Step: 1}}, {Query: "other"}} {
+			if msg.valid() {
+				t.Fatal("invalid query admitted")
+			}
+		}
+	}
+	on, off := live.ControlState{Checked: live.On}, live.ControlState{Selected: live.Off}
+	for _, tc := range []struct {
+		controls []live.ControlState
+		want     int
+		err      error
+	}{
+		{[]live.ControlState{off, off, on}, 2, nil},
+		{[]live.ControlState{off, off}, 0, live.ErrMissing},
+		{[]live.ControlState{off, on, on}, 0, live.ErrAmbiguous},
+		{[]live.ControlState{on, {}}, 0, live.ErrUnsupported},
+	} {
+		if got, err := selection(tc.controls); got != tc.want || !errors.Is(err, tc.err) {
+			t.Fatalf("got %d %v", got, err)
+		}
 	}
 }

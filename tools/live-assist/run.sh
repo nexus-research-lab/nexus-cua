@@ -16,8 +16,13 @@ if [ "${1:-}" = --check ]; then
     trap 'rm -rf "$checks"' EXIT
     swiftc -swift-version 5 -parse-as-library -target "$arch" -typecheck "$src"/*.swift
     swiftc -swift-version 5 -parse-as-library -target "$arch" -o "$checks/offline" \
-        "$src/Requests.swift" "$src/Bridge.swift" "$src/Chart.swift" tools/live-assist/checks/Offline.swift
+        "$src/Requests.swift" "$src/Messages.swift" "$src/Chart.swift" tools/live-assist/checks/Offline.swift
     "$checks/offline"
+    swiftc -swift-version 5 -parse-as-library -target "$arch" -o "$checks/fixture" \
+        "$src/Requests.swift" "$src/Messages.swift" "$src/Chart.swift" "$src/Voice.swift" \
+        "$src/Assistant.swift" "$src/Scenario.swift" tools/live-assist/checks/AppKit.swift
+    (cd sdk/go && NEXUS_CUA_CHART_CHECK="$checks/fixture" \
+        go test ./examples/live-chart -run '^TestAppKitChart$' -v -count=1)
     exit 0
 fi
 if [ "${1:-}" != --build ]; then

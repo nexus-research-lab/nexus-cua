@@ -9,7 +9,10 @@ file.
 
 - Add an opt-in macOS chart lab with a separate pointer, a small set of
   typed or locally dictated Chinese phrases, read-only guidance, explicit
-  selection grants and interruptible two-step edits. A lost mutation reply
+  selection grants and interruptible two-step edits. It can re-read the
+  selected style or legend and revise a plan before its first step. A hidden
+  AppKit test runs the same steering script without desktop permissions.
+  A lost mutation reply
   retires the example grant before read-only reconciliation. Run
   `make live-chart-macos` from source.
 

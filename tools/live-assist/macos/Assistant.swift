@@ -1,6 +1,17 @@
 import AppKit
 import SwiftUI
 
+/// A presentation owns the current marker and checks the surface again
+/// before acknowledging a preview. Only the interactive lab draws a pointer.
+@MainActor
+protocol GuidanceSurface: AnyObject {
+  var lastBox: NSRect? { get }
+  var passive: Bool { get }
+  func clear()
+  func show(_ marker: Marker, in owner: NSWindow, preview: Bool) -> Bool
+  func ready(in owner: NSWindow) -> Bool
+}
+
 @MainActor
 final class Assistant: ObservableObject {
   enum Phase { case connecting, ready, stopping, stopped, unavailable }
@@ -13,7 +24,7 @@ final class Assistant: ObservableObject {
   @Published var pace: Pace = .normal
 
   let editor: ChartEditor
-  let pointer = Pointer()
+  let pointer: any GuidanceSurface
   private let voice = Voice()
   private var bridge: Bridge?
   private var displayTimer: Task<Void, Never>?
@@ -23,12 +34,16 @@ final class Assistant: ObservableObject {
   private var version = 0
   private var composing = false
   private var lastGuide: String?
+  private var plan = ChartPlan()
   private var nextMode: Bool?
   private var uncertain = false
   var didReceive: ((Event) -> Void)?
   var onExit: (() -> Void)?
 
-  init(_ editor: ChartEditor) { self.editor = editor }
+  init(_ editor: ChartEditor, pointer: any GuidanceSurface) {
+    self.editor = editor
+    self.pointer = pointer
+  }
 
   func connect(edit: Bool = false) {
     guard phase == .stopped, !uncertain else { return }
@@ -72,6 +87,7 @@ final class Assistant: ObservableObject {
   func pause(_ message: String = "已暂停，可以继续提问") {
     guard phase == .ready else { return }
     abandonInput()
+    plan.clear()
     lastGuide = nil
     send(Command(op: "pause", id: id))
     if phase == .ready { status = message }
@@ -82,6 +98,7 @@ final class Assistant: ObservableObject {
     if reopen == nil { lastGuide = nil }
     guard phase == .ready || phase == .connecting else { return }
     abandonInput()
+    plan.clear()
     expiry?.cancel()
     phase = .stopping
     status = "正在撤销本次授权…"
@@ -96,6 +113,7 @@ final class Assistant: ObservableObject {
   private func fail() {
     let wasConnecting = phase == .connecting
     abandonInput()
+    plan.clear()
     expiry?.cancel()
     watchdog?.cancel()
     bridge?.finish()
@@ -165,7 +183,8 @@ final class Assistant: ObservableObject {
       composing = false
     }
     var cmd = Command(op: "revise", id: id, version: version, final: final)
-    switch Request.parse(text, lastGuide: lastGuide) {
+    let request = Request.parse(text, lastGuide: lastGuide)
+    switch plan.resolve(request, final: final, canEdit: edit) {
     case .stop:
       stop()
       return
@@ -175,6 +194,9 @@ final class Assistant: ObservableObject {
     case .clear where final:
       pause("已清除标注并取消待执行步骤")
       return
+    case .current(let group):
+      if final { lastGuide = nil }
+      cmd.query = group
     case .point(let target):
       if final { lastGuide = nil }
       cmd.targets = [target]
@@ -248,11 +270,13 @@ final class Assistant: ObservableObject {
       lastGuide = nil
       status = "控件已变化，指示已收起"
     case "failed":
+      plan.clear()
       lastGuide = nil
       status = "未能确认目标，已暂停 (\(event.code ?? "unknown"))"
     case "readonly": status = "当前只读，允许修改后请重新发出指令"
     case "guide", "preview": present(event)
     case "matched", "unchanged":
+      plan.clear()
       lastGuide = nil
       status = "已核对，随时可以改口"
     case "interrupted": status = "动作未核实，未自动重试"
@@ -280,13 +304,11 @@ final class Assistant: ObservableObject {
         status = "指示已收起，可以继续提问"
         return
       }
-      guard pointer.visible, editor.window.isVisible,
-        editor.window.occlusionState.contains(.visible),
-        !editor.window.isMiniaturized
-      else {
+      guard pointer.ready(in: editor.window) else {
         pause("图表已隐藏，操作取消")
         return
       }
+      plan.clear()
       status = "正在修改并读回…"
       send(Command(op: "accept", id: id, version: version, step: event.step))
     }

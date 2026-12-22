@@ -27,6 +27,7 @@ type command struct {
 	Final   bool     `json:"final"`
 	Edit    bool     `json:"edit"`
 	Targets []string `json:"targets"`
+	Query   string   `json:"query,omitempty"`
 }
 
 type event struct {
@@ -98,6 +99,16 @@ func validPlan(targets []string) bool {
 	return (targets[0] == "bar" || targets[0] == "line") && targets[1] != "line" && targets[1] != "bar"
 }
 
+func (msg command) valid() bool {
+	if msg.Step != 0 {
+		return false
+	}
+	if msg.Query != "" {
+		return !msg.Edit && len(msg.Targets) == 0 && len(groups[msg.Query]) > 0
+	}
+	return validPlan(msg.Targets)
+}
+
 func (h *host) handle(msg command) bool {
 	switch msg.Op {
 	case "begin":
@@ -124,10 +135,10 @@ func (h *host) handle(msg command) bool {
 		if msg.Final {
 			h.input = nil
 		}
-		if !msg.Final && len(msg.Targets) == 0 {
+		if !msg.Final && len(msg.Targets) == 0 && msg.Query == "" {
 			return true
 		}
-		if !validPlan(msg.Targets) || msg.Step != 0 {
+		if !msg.valid() {
 			return false
 		}
 		// Only the newest pending input matters. A running worker has
@@ -155,17 +166,16 @@ func (h *host) work() {
 }
 
 func (h *host) run(j job) error {
-	if j.Edit && j.Final && !h.allowEdit {
+	if !j.Edit || !j.Final {
+		return h.guide(j)
+	}
+	if !h.allowEdit {
 		return h.emit(event{ticket: j.ticket, Kind: "readonly"})
 	}
 	for step, key := range j.Targets {
-		target := live.Target{Role: "radiobutton", Name: labels[key]}
 		j.Step = step
 		report := event{ticket: j.ticket, Target: key}
-		if !j.Edit || !j.Final {
-			return h.guide(j, target, report)
-		}
-		preview, err := j.turn.Prepare(live.Selected(target))
+		preview, err := j.turn.Prepare(live.Selected(radio(key)))
 		if err != nil {
 			return err
 		}
@@ -214,51 +224,6 @@ func (h *host) run(j job) error {
 		}
 		if err := h.emit(report); err != nil {
 			return err
-		}
-	}
-	return nil
-}
-
-// Keep a displayed guide tied to one control. The chart remains interactive.
-// Never infer a write or reposition the old marker over a different target.
-func (h *host) guide(j job, target live.Target, report event) error {
-	tracker, err := j.turn.Track(target)
-	if err != nil {
-		return err
-	}
-	initial, err := tracker.Next()
-	if err != nil {
-		return err
-	}
-	original := initial.Controls[0]
-	report.Kind = "guide"
-	report.Marker = &live.Marker{Window: initial.Window, Control: original.Bounds}
-	if err := h.emit(report); err != nil || !j.Final {
-		return err
-	}
-	// A four-second UI marker gets at most eight follow-up observations.
-	// No polling after user takeover, speech onset, or idle presentation.
-	end := time.Now().Add(4 * time.Second)
-	for i := 0; i < 8; i++ {
-		select {
-		case <-j.turn.Context().Done():
-			return context.Cause(j.turn.Context())
-		case <-time.After(400 * time.Millisecond):
-		}
-		if !time.Now().Before(end) {
-			return nil
-		}
-		changed, err := tracker.Next()
-		if err != nil {
-			return err
-		}
-		if changed == nil {
-			continue
-		}
-		current := changed.Controls[0]
-		if changed.Window != initial.Window || current.Bounds != original.Bounds || current.Enabled != original.Enabled ||
-			current.Selected != original.Selected || current.Checked != original.Checked {
-			return h.emit(event{ticket: j.ticket, Kind: "invalidated", Target: report.Target})
 		}
 	}
 	return nil

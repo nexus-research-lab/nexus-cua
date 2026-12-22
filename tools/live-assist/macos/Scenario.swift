@@ -5,15 +5,19 @@ import AppKit
 @MainActor
 final class Scenario {
   private let assistant: Assistant
+  private let mode: String
   private var editor: ChartEditor { assistant.editor }
   private enum Stage: String {
-    case boot, point, denied, edit, partial, bar, firstEdit, correction, right,
-      verified, noOp, takeover, stop, revoked
+    case boot, point, denied, edit, partial, earlyCorrection, bar, firstEdit, correction, right,
+      verified, style, legend, noOp, takeover, stop, revoked
   }
   private var stage: Stage = .boot
   private var focus: NSWindow?
   private var markers = 0
-  init(_ assistant: Assistant) { self.assistant = assistant }
+  init(_ assistant: Assistant, mode: String = "overlay") {
+    self.assistant = assistant
+    self.mode = mode
+  }
 
   func start() {
     assistant.pace = .fast
@@ -25,12 +29,13 @@ final class Scenario {
   }
 
   private func fail(_ code: String) -> Never {
-    print("live-chart FAIL stage=\(stage.rawValue) code=\(code)")
+    let failure = "live-chart FAIL stage=\(stage.rawValue) code=\(code)"
+    FileHandle.standardError.write(Data((failure + "\n").utf8))
     exit(1)
   }
 
   private func checkMarker(_ key: String) {
-    guard let box = assistant.pointer.lastBox, assistant.pointer.visible,
+    guard let box = assistant.pointer.lastBox, assistant.pointer.ready(in: editor.window),
       assistant.pointer.passive, focus === NSApp.keyWindow,
       let button = editor.controls[key]
     else { fail("inactive_marker") }
@@ -65,8 +70,13 @@ final class Scenario {
     case (.partial, "guide"):
       checkMarker("bar")
       guard editor.edits == 0 else { fail("partial_wrote") }
+      stage = .earlyCorrection
+      assistant.update("改成柱形图，图例放右边", final: true)
+    case (.earlyCorrection, "preview"):
+      checkMarker("bar")
+      guard editor.edits == 0 else { fail("early_write") }
       stage = .bar
-      assistant.update("改成柱形图，图例放下面", final: true)
+      assistant.submit("等等，图例放下面")
     case (.bar, "preview"):
       checkMarker("bar")
       stage = .firstEdit
@@ -79,7 +89,7 @@ final class Scenario {
       checkMarker("below")
       stage = .right
       assistant.submit("等等，图例放右边")
-      guard !assistant.pointer.visible else { fail("old_marker") }
+      guard assistant.pointer.lastBox == nil else { fail("old_marker") }
     case (.right, "preview"):
       checkMarker("right")
       stage = .verified
@@ -87,6 +97,14 @@ final class Scenario {
       guard editor.style == "bar", editor.legend == "right", editor.edits == 2 else {
         fail("correction")
       }
+      stage = .style
+      assistant.submit("现在是什么图")
+    case (.style, "guide"):
+      checkMarker("bar")
+      stage = .legend
+      assistant.submit("图例现在在哪")
+    case (.legend, "guide"):
+      checkMarker("right")
       stage = .noOp
       assistant.submit("图例放右边")
     case (.noOp, "unchanged"):
@@ -99,7 +117,7 @@ final class Scenario {
       stage = .stop
       Task {
         try? await Task.sleep(for: .milliseconds(750))
-        guard editor.edits == 2, !assistant.pointer.visible else { fail("pause") }
+        guard editor.edits == 2, assistant.pointer.lastBox == nil else { fail("pause") }
         assistant.submit("图例放下面")
       }
     case (.stop, "preview"):
@@ -107,10 +125,12 @@ final class Scenario {
       stage = .revoked
       assistant.stop()
     case (.revoked, "stopped"):
-      guard !assistant.pointer.visible, event.unresolved != true,
-        editor.edits == 2, editor.style == "bar", editor.legend == "right"
+      guard assistant.pointer.lastBox == nil, event.unresolved != true,
+        markers == 10, editor.edits == 2, editor.style == "bar", editor.legend == "right"
       else { fail("stop") }
-      print("live-chart PASS markers=\(markers) edits=\(editor.edits) revoked=true")
+      let result =
+        "live-chart PASS mode=\(mode) markers=\(markers) edits=\(editor.edits) closed=true"
+      FileHandle.standardError.write(Data((result + "\n").utf8))
       exit(0)
     default: fail("unexpected_" + event.kind)
     }

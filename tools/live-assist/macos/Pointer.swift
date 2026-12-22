@@ -3,12 +3,19 @@ import AppKit
 /// Separate child panel. The highlight neither activates the app nor sends a
 /// synthetic move event. Never place a marker over another application's UI.
 @MainActor
-final class Pointer {
+final class Pointer: GuidanceSurface {
   private let panel = NSPanel(
     contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
     backing: .buffered, defer: false)
   private(set) var lastBox: NSRect?
-  var visible: Bool { panel.isVisible }
+  private var frameAtPresentation: NSRect?
+
+  func ready(in owner: NSWindow) -> Bool {
+    panel.isVisible && passive && panel.parent === owner && lastBox != nil
+      && owner.isVisible && !owner.isMiniaturized && owner.isOnActiveSpace
+      && owner.frame == frameAtPresentation && owner.occlusionState.contains(.visible)
+      && NSApp.isActive
+  }
   var passive: Bool { panel.ignoresMouseEvents && !panel.isKeyWindow }
 
   init() {
@@ -25,6 +32,7 @@ final class Pointer {
     panel.parent?.removeChildWindow(panel)
     panel.orderOut(nil)
     lastBox = nil
+    frameAtPresentation = nil
   }
 
   func show(_ marker: Marker, in owner: NSWindow, preview: Bool) -> Bool {
@@ -66,6 +74,7 @@ final class Pointer {
     panel.orderFront(nil)
     panel.displayIfNeeded()
     lastBox = box
-    return visible && passive
+    frameAtPresentation = owner.frame
+    return ready(in: owner)
   }
 }
