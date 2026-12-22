@@ -134,6 +134,14 @@ never be passed to an agent or included in a prompt. See the
 [Python walkthrough](docs/quickstart-python.md) for the complete workflow and
 Windows source-development instructions.
 
+### Live chart lab (source only)
+
+On an unlocked Mac, run `make live-chart-macos` to try guidance, a scoped edit,
+a mid-task correction and readback with real AppKit controls. The optional
+[chart lab](tools/live-assist/README.md) uses a small Chinese phrase list and
+optional on-device Mandarin dictation. It needs Go and Swift and is separate
+from the v0.2.0 release.
+
 ## Integrations
 
 | Your use case | Interface | Start here |
@@ -230,7 +238,8 @@ make check PYTHON=python3.11
 
 The complete check also needs Go, Node.js/npm, and Python. It covers Rust
 formatting and Clippy, tests, protocol schemas, generated Skills, documentation,
-release helpers, the native harness, and SDK checks. Use `make help` for
+release helpers, the native harness, and SDK checks. On macOS the offline
+chart checks also require Swift and the macOS SDK. Use `make help` for
 individual targets. Windows contributors can run
 [`scripts/check-windows.ps1`](scripts/check-windows.ps1) without GNU Make.
 

@@ -7,6 +7,11 @@ file.
 
 ### Added
 
+- Add an opt-in macOS chart lab with a separate pointer, a small set of
+  typed or locally dictated Chinese phrases, read-only guidance, explicit
+  selection grants and interruptible two-step edits. Run
+  `make live-chart-macos` from source.
+
 - Give trusted Go hosts a live session helper for read-only guidance,
   interruptible action previews, verified semantic changes and same-request
   reconciliation. The Go IPC client now also interrupts pending reads and

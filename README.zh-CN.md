@@ -95,6 +95,10 @@ python sdk/python/examples/quickstart.py \
 
 这段代码运行在**可信宿主**一侧：sidecar token 由宿主持有，不能交给智能体或写入提示词。完整流程及 Windows 源码开发说明见 [Python 快速开始](docs/quickstart-python.md)。
 
+### 实时图表协作（开发分支）
+
+在已解锁的 macOS 桌面执行 `make live-chart-macos`，体验「指一下 → 授权代做 → 中途改口 → 核对结果」。[图表实验室](tools/live-assist/README.md)使用真实 AppKit 控件，支持文字和可选的本机普通话听写，仅识别示例词表。此工具需要 Go 和 Swift，不包含在 v0.2.0 中。[完整开发计划](docs/prd/live-desktop-assistance.zh-CN.md)
+
 ## 接入方式
 
 | 使用场景 | 接口 | 入口 |
