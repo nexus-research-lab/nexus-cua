@@ -21,6 +21,15 @@ sensitive text plus a fresh opaque guard. Pass that guard and a `SensitiveText`
 value to `WriteClipboard`; retain its `ClipboardRequest` for same-request
 reconciliation, and read again after any stale or consumed guard.
 
+## Agent pointer and annotations
+
+The optional [assist package](assist/doc.go) starts a separately built helper that
+draws an agent pointer and temporary marks. It needs no runtime client. Build the
+helper on macOS with `make stage`, then see the
+[stage protocol](../../docs/specs/assist-stage-v1.md) for limits and an example.
+Treat drawing errors as presentation failures: they must not change whether an
+authorized action runs.
+
 ## Live guidance and verified changes
 
 The optional [live package](live/session.go) works with one **dedicated** grant

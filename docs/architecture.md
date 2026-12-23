@@ -211,6 +211,14 @@ VM-backed checkpoint/reset/clone live above the local-only sidecar boundary;
 their truthful capability split is defined in
 [`execution environments`](specs/execution-environments.md).
 
+## Optional assist layer
+
+Two components sit above the runtime and are never required by it. `sdk/go/live`
+locates, previews, changes and verifies one control within an existing grant.
+The [stage helper](specs/assist-stage-v1.md) shows an agent pointer and temporary
+marks in a separate process. Neither can issue authority. Chat, models, accounts
+and consent remain with the host.
+
 ## v0.1 implementation boundary
 
 The current implementation uses public APIs:

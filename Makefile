@@ -51,7 +51,7 @@ REMOTE_SOURCE_REVISION ?=
 REMOTE_EVIDENCE_FILE ?= target/remote-evidence/summary.json
 REMOTE_FRAME_BYTES ?= 65536
 
-.PHONY: help install dev run doctor build release mcp-build package package-verify check fmt format lint test smoke schema schema-write schema-check skill-write skill-check docs workflow-check sdk-check go-check python-check typescript-check python-package-verify release-tools-check remote-validate native-harness-check live-chart-check live-chart-macos live-chart-test-macos live-frame-test-macos native-fixture-macos native-validate native-benchmark native-soak native-fault native-permission native-evidence codex-acceptance native-restart-prepare native-restart-verify clean
+.PHONY: help install dev run doctor build release mcp-build package package-verify check fmt format lint test smoke schema schema-write schema-check skill-write skill-check docs workflow-check sdk-check go-check python-check typescript-check python-package-verify release-tools-check remote-validate native-harness-check stage stage-check stage-test-macos live-chart-check live-chart-macos live-chart-test-macos live-frame-test-macos native-fixture-macos native-validate native-benchmark native-soak native-fault native-permission native-evidence codex-acceptance native-restart-prepare native-restart-verify clean
 
 help: ## Show available commands
 	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m<target>\033[0m\n\nTargets:\n"} /^[a-zA-Z_-]+:.*?##/ { printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -154,7 +154,7 @@ package-verify: package ## Compile each archive against this workspace's package
 		--config 'patch.crates-io.nexus-cua-runtime.path="$(RUNTIME_PACKAGE)"' \
 		--config 'patch.crates-io.nexus-cua-transport.path="$(TRANSPORT_PACKAGE)"'
 
-check: fmt lint test schema-check skill-check docs workflow-check release-tools-check native-harness-check sdk-check live-chart-check ## Run the local quality gate
+check: fmt lint test schema-check skill-check docs workflow-check release-tools-check native-harness-check sdk-check live-chart-check stage-check ## Run the local quality gate
 
 fmt: ## Check Rust formatting without changing files
 	$(CARGO) fmt --all -- --check
@@ -237,6 +237,16 @@ native-harness-check: ## Format, lint, and test the standalone native validation
 	$(CARGO) fmt --manifest-path "$(NATIVE_HARNESS_MANIFEST)" -- --check
 	$(CARGO) clippy --manifest-path "$(NATIVE_HARNESS_MANIFEST)" --all-targets --locked -- -D warnings
 	$(CARGO) test --manifest-path "$(NATIVE_HARNESS_MANIFEST)" --locked
+
+stage: ## Build the macOS pointer and annotation helper
+	assist/stage/build.sh target/stage/nexuscua-stage
+
+stage-check: ## Compile the helper and exercise its Go client without opening windows
+	@if [ "$$(uname -s)" = Darwin ]; then assist/stage/build.sh target/stage-check/nexuscua-stage; fi
+	cd sdk/go && $(GO) test ./assist/... -count=1
+
+stage-test-macos: stage ## Draw real marks on an unlocked macOS desktop
+	cd sdk/go && NEXUS_CUA_STAGE="$(abspath target/stage/nexuscua-stage)" $(GO) test ./assist -run '^TestNativeStage$$' -v -count=1
 
 live-chart-check: ## Check the macOS host and offline inputs without opening a desktop session
 	@if [ "$$(uname -s)" = Darwin ]; then tools/live-assist/run.sh --check; fi

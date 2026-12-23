@@ -134,6 +134,19 @@ never be passed to an agent or included in a prompt. See the
 [Python walkthrough](docs/quickstart-python.md) for the complete workflow and
 Windows source-development instructions.
 
+### Show the agent on screen (optional, source only)
+
+The runtime works without any interface. A host that wants users to **see** what
+the agent is pointing at can add the [stage helper](docs/specs/assist-stage-v1.md):
+a separate pointer, rings, boxes, arrows and captions, driven by JSON lines or the
+Go package `sdk/go/assist`. Build it on macOS 14+ with `make stage`. It is display
+only and never replaces the runtime's authorization.
+
+To let a model operate an app live, Go hosts can add `sdk/go/assist/operate`. It
+takes a few steps at a time, checks each target locally, pauses while the user is
+working and returns a new picture when the screen changes. The host supplies the
+model, the authorization and the confirmations.
+
 ### Live chart lab (source only)
 
 On an unlocked Mac, run `make live-chart-macos` to try guidance, a scoped edit,
@@ -141,7 +154,7 @@ a mid-task correction and readback with real AppKit controls. The optional
 [chart lab](tools/live-assist/README.md) uses a small Chinese phrase list and
 optional on-device Mandarin dictation. It needs Go and Swift and is separate
 from the v0.2.0 release. The [Nexus Assist and CUA plan](docs/prd/live-desktop-assistance.zh-CN.md)
-(Chinese, non-normative) covers the proposed companion app and its distribution with Nexus.
+(Chinese, non-normative) covers the two layers, current status and next steps.
 
 ## Integrations
 

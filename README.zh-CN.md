@@ -63,7 +63,7 @@ cargo build --release --locked --package nexus-cua --bin nexuscua
 ./target/release/nexuscua doctor
 ```
 
-检查 `doctor` 报告的权限。原生截图与语义控制需要向运行时身份授予屏幕录制和辅助功能权限；前台输入还需要相应输入权限，包括用于检测用户接管的输入监控权限。诊断命令不会自动授予系统权限。
+检查 `doctor` 报告的权限。原生截图与语义控制需要向运行时身份授予屏幕录制和辅助功能权限；前台输入还需要相应输入权限，包括用于检测用户接管的输入监控权限。macOS 27.3 起，辅助功能与输入通常由「系统与App保护覆盖」一项管理，须选「覆盖系统保护」。诊断命令不会自动授予系统权限。
 
 预编译发布包、校验和、SBOM 和第三方声明见[发布页面](https://github.com/nexus-research-lab/nexus-cua/releases)。
 
@@ -95,9 +95,15 @@ python sdk/python/examples/quickstart.py \
 
 这段代码运行在**可信宿主**一侧：sidecar token 由宿主持有，不能交给智能体或写入提示词。完整流程及 Windows 源码开发说明见 [Python 快速开始](docs/quickstart-python.md)。
 
+### 在屏幕上显示智能体（可选，开发分支）
+
+Runtime 本身不需要界面。如果希望用户**看见**智能体正在指哪里，宿主可以加上 [stage 组件](docs/specs/assist-stage-v1.md)。它提供独立指针、圈、框、箭头和说明文字，用 JSON 行或 Go 包 `sdk/go/assist` 驱动。在 macOS 14 及以上执行 `make stage` 构建。它只负责显示，不能代替 Runtime 的授权。
+
+要让模型实时操作应用，Go 宿主可以再加上 `sdk/go/assist/operate`。它一次接收几步，在本地逐步核对目标，用户操作时暂停，画面变化时返回新画面。模型、授权和确认由宿主提供。
+
 ### 实时图表协作（开发分支）
 
-在已解锁的 macOS 桌面执行 `make live-chart-macos`，体验「指一下 → 授权代做 → 中途改口 → 核对结果」。[图表实验室](tools/live-assist/README.md)使用真实 AppKit 控件，支持文字和可选的本机普通话听写，仅识别示例词表。此工具需要 Go 和 Swift，不包含在 v0.2.0 中。[Nexus Assist 与 Nexus CUA 完整规划（提案）](docs/prd/live-desktop-assistance.zh-CN.md)
+在已解锁的 macOS 桌面执行 `make live-chart-macos`，体验「指一下 → 授权代做 → 中途改口 → 核对结果」。[图表实验室](tools/live-assist/README.md)使用真实 AppKit 控件，支持文字和可选的本机普通话听写，仅识别示例词表。此工具需要 Go 和 Swift，不包含在 v0.2.0 中。[Nexus Assist 与 Nexus CUA 架构与实施](docs/prd/live-desktop-assistance.zh-CN.md)
 
 ## 接入方式
 

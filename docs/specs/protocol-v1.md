@@ -384,12 +384,19 @@ remain terminal; idle waiting does not extend either deadline.
 foreground-enabled macOS session.
 The error is not automatically retryable: later actions on that session remain
 rejected, even with a fresh observation. The host must obtain explicit renewed
-user intent before issuing a new grant. An action interrupted after native
+user intent before issuing a new grant. A host may accept that intent in advance,
+for example when a user starts a task with full access and asks it to continue
+after their own input ends. That choice belongs to the host, never the runtime. An action interrupted after native
 dispatch reports `indeterminate`; one rejected before dispatch reports
 `not_dispatched`. Reconciliation uses the original request ID without replay.
 
 macOS `input_control=granted` requires event synthesis and Input Monitoring
-permission. A foreground-enabled session fails admission with
+permission. It is a composed runtime check, not a macOS setting. From macOS
+27.3, a full System & App Protection Override grant normally satisfies both
+`accessibility` and `input_control`. A grant limited to chosen apps can report
+`accessibility=granted` while `input_control` stays denied, so hosts must check
+both. A runtime started before a grant can keep returning its earlier
+`accessibility` result; restart it after the user grants access. A foreground-enabled session fails admission with
 `permission_required` / `grant_input_monitoring_permission` when passive
 takeover detection cannot be authorized. No permission prompt is raised by a
 read operation. Monitoring failure stops affected session actions with a

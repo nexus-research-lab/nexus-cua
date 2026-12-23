@@ -7,6 +7,17 @@ file.
 
 ### Added
 
+- Add an optional macOS stage helper that shows an agent's own pointer and
+  temporary rings, boxes, arrows, spotlights and labels. Any host can drive it
+  over a small JSON-lines protocol, and Go hosts can use `sdk/go/assist`.
+  Pointer arrival is acknowledged, so a host can show an action before sending
+  it. The helper owns no permission, input or capture. Build it from source
+  with `make stage`.
+- Add `sdk/go/assist/operate`, a model-neutral loop for live desktop help. A
+  host submits a few steps against the latest picture. The operator checks each
+  target, stops when the screen changes, waits while the user is working, and
+  asks the host before steps that look like sending, paying or deleting.
+
 - Add bounded event-driven sampling and verified window image region
   updates to the Go live SDK. The macOS chart lab now withdraws guidance
   when controls move. Run `make live-frame-test-macos` for the dedicated
