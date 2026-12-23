@@ -37,6 +37,8 @@ type Step struct {
 	Risk string `json:"risk,omitempty"`
 
 	paste bool
+	// direct delivers a click without the user's pointer.
+	direct bool
 }
 
 func (s Step) pointed() bool {
@@ -176,7 +178,11 @@ func (s Step) pasted() bool {
 // actions expands one step. A key step can hold several chords.
 func (s Step) actions(at, to cua.NormalizedPoint) ([]cua.Action, error) {
 	click := func(button cua.PointerButton, count uint8) []cua.Action {
-		return []cua.Action{cua.ClickPoint{Point: at, Button: button, Count: count}}
+		delivery := cua.DeliveryPreferenceForeground
+		if s.direct {
+			delivery = cua.DeliveryPreferenceBackground
+		}
+		return []cua.Action{cua.ClickPoint{Point: at, Button: button, Count: count, Delivery: delivery}}
 	}
 	switch s.Do {
 	case "click":

@@ -4,6 +4,7 @@ use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::thread;
 use std::time::Duration;
 
+use core_graphics::display::CGDisplay;
 use core_graphics::event::{
     CGEvent, CGEventFlags, CGEventTapLocation, CGEventType, CGMouseButton, EventField, KeyCode,
     ScrollEventUnit,
@@ -11,13 +12,17 @@ use core_graphics::event::{
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
 use core_graphics::geometry::CGPoint;
 use foreign_types::ForeignType;
-use nexus_cua_protocol::{PointerButton, ScreenPoint, SensitiveText};
+use nexus_cua_protocol::{PointerButton, ScreenPoint, ScreenRect, SensitiveText};
 use nexus_cua_runtime::{DriverActionGuard, DriverError, DriverErrorKind};
+use objc2::rc::{Retained, autoreleasepool};
+use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
+use objc2_foundation::{NSPoint, NSProcessInfo};
 use tokio::sync::oneshot;
 use zeroize::Zeroizing;
 
 const COMMAND_CAPACITY: usize = 32;
 const FRAME_INTERVAL: Duration = Duration::from_millis(16);
+const POINTER_RETURN_DELAY: Duration = Duration::from_millis(40);
 const MODIFIER_TAP_INTERVAL: Duration = Duration::from_millis(90);
 
 unsafe extern "C" {
@@ -51,7 +56,14 @@ pub(super) enum InputAction {
         point: ScreenPoint,
         button: PointerButton,
         count: u8,
-        background: bool,
+    },
+    /// Reaches one window directly and leaves the system pointer alone.
+    ClickWindow {
+        point: ScreenPoint,
+        button: PointerButton,
+        count: u8,
+        /// The exact window, or whichever of the application's is on top.
+        window: Option<(u32, ScreenRect)>,
     },
     Press {
         point: ScreenPoint,
@@ -131,11 +143,7 @@ impl InputActor {
 
 fn pointer_targets(action: &InputAction) -> [Option<ScreenPoint>; 2] {
     match action {
-        InputAction::Click {
-            point,
-            background: false,
-            ..
-        }
+        InputAction::Click { point, .. }
         | InputAction::Press { point, .. }
         | InputAction::Scroll { point, .. } => [Some(*point), None],
         InputAction::Drag { from, to, .. } => [Some(*from), Some(*to)],
@@ -178,20 +186,53 @@ impl InputState {
     fn perform(&self, pid: i32, action: InputAction) -> Result<(), DriverError> {
         self.check_authority()?;
         for point in pointer_targets(&action).into_iter().flatten() {
-            super::capture::validate_pointer_owner(pid, point)?;
+            super::capture::owned_window_at(pid, point)?;
         }
+        let resting = (self
+            .guard
+            .as_ref()
+            .is_some_and(DriverActionGuard::returns_pointer)
+            && matches!(
+                action,
+                InputAction::Click { .. } | InputAction::Scroll { .. } | InputAction::Drag { .. }
+            ))
+        .then(|| CGEvent::new(self.source.clone()).ok())
+        .flatten()
+        .map(|event| event.location());
+        let result = self.dispatch(pid, action);
+        if let Some(resting) = resting
+            && result.is_ok()
+        {
+            // The application first has to see the pointer where it was used.
+            thread::sleep(POINTER_RETURN_DELAY);
+            if let Ok(back) =
+                self.mouse_event(CGEventType::MouseMoved, resting, CGMouseButton::Left)
+                && self.check_authority().is_ok()
+            {
+                Self::post_cleanup(&back, None);
+            }
+        }
+        result
+    }
+
+    fn dispatch(&self, pid: i32, action: InputAction) -> Result<(), DriverError> {
         match action {
             InputAction::Click {
                 point,
                 button,
                 count,
-                background,
+            } => self.click(point, button, count),
+            InputAction::ClickWindow {
+                point,
+                button,
+                count,
+                window,
             } => {
-                if background {
-                    self.click_background(pid, point, button, count)
-                } else {
-                    self.click(point, button, count)
-                }
+                let window = match window {
+                    Some(window) => window,
+                    None => super::capture::owned_window_at(pid, point)?,
+                };
+                self.click_window(pid, window, point, button, count)
             }
             InputAction::Press {
                 point,
@@ -242,22 +283,26 @@ impl InputState {
         Ok(())
     }
 
-    fn click_background(
+    fn click_window(
         &self,
         pid: i32,
+        (number, bounds): (u32, ScreenRect),
         point: ScreenPoint,
         button: PointerButton,
         count: u8,
     ) -> Result<(), DriverError> {
-        let (down_type, up_type, native_button) = mouse_types(button);
-        let point = cg_point(point);
+        let mut events = Vec::with_capacity(usize::from(count));
         for click in 1..=count {
-            let down = self.mouse_event(down_type, point, native_button)?;
-            down.set_integer_value_field(EventField::MOUSE_EVENT_CLICK_STATE, i64::from(click));
-            let up = self.mouse_event(up_type, point, native_button)?;
-            up.set_integer_value_field(EventField::MOUSE_EVENT_CLICK_STATE, i64::from(click));
+            events.push((
+                window_event(number, bounds, point, button, true, click)?,
+                window_event(number, bounds, point, button, false, click)?,
+            ));
+        }
+        for (down, up) in events {
             self.post(&down, Some(pid))?;
+            thread::sleep(Duration::from_millis(10));
             Self::post_cleanup(&up, Some(pid));
+            thread::sleep(Duration::from_millis(10));
         }
         Ok(())
     }
@@ -565,6 +610,60 @@ impl InputState {
     }
 }
 
+/// Builds a mouse event that already names its window. The system adds the
+/// window only to events that travel with the pointer; `AppKit` drops an event
+/// posted to a process without one.
+fn window_event(
+    number: u32,
+    bounds: ScreenRect,
+    point: ScreenPoint,
+    button: PointerButton,
+    down: bool,
+    click: u8,
+) -> Result<CGEvent, DriverError> {
+    let kind = match (button, down) {
+        (PointerButton::Left, true) => NSEventType::LeftMouseDown,
+        (PointerButton::Left, false) => NSEventType::LeftMouseUp,
+        (PointerButton::Middle, true) => NSEventType::OtherMouseDown,
+        (PointerButton::Middle, false) => NSEventType::OtherMouseUp,
+        (PointerButton::Right, true) => NSEventType::RightMouseDown,
+        (PointerButton::Right, false) => NSEventType::RightMouseUp,
+    };
+    let height = CGDisplay::main().bounds().size.height;
+    // AppKit cannot look up another application's window, so it flips the
+    // location against the main display. Undoing that leaves the offset from
+    // the window's top-left corner, which the receiver reads.
+    let location = NSPoint::new(point.x - bounds.x, height - (point.y - bounds.y));
+    autoreleasepool(|_| {
+        let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            kind,
+            location,
+            NSEventModifierFlags::empty(),
+            NSProcessInfo::processInfo().systemUptime(),
+            isize::try_from(number).map_err(|_| input_failure("window number is out of range"))?,
+            None,
+            0,
+            isize::from(click),
+            if down { 1.0 } else { 0.0 },
+        )
+        .and_then(|event| event.CGEvent())
+        .ok_or_else(|| input_failure("failed to create window pointer event"))?;
+        // SAFETY: Both crates wrap the same CoreFoundation object, and the
+        // owned reference moves from one wrapper to the other.
+        let event = unsafe { CGEvent::from_ptr(Retained::into_raw(event).cast()) };
+        if button == PointerButton::Middle {
+            event.set_integer_value_field(EventField::MOUSE_EVENT_BUTTON_NUMBER, 2);
+        }
+        for field in [
+            EventField::MOUSE_EVENT_WINDOW_UNDER_MOUSE_POINTER,
+            EventField::MOUSE_EVENT_WINDOW_UNDER_MOUSE_POINTER_THAT_CAN_HANDLE_THIS_EVENT,
+        ] {
+            event.set_integer_value_field(field, i64::from(number));
+        }
+        Ok(event)
+    })
+}
+
 fn cg_point(point: ScreenPoint) -> CGPoint {
     CGPoint::new(point.x, point.y)
 }
@@ -673,6 +772,35 @@ mod tests {
                 CGEventSourceGetLocalEventsFilterDuringSuppressionState(source, 1),
                 7
             );
+        }
+    }
+
+    #[test]
+    fn window_events_name_their_window_and_count_from_its_corner() {
+        const WINDOW_NUMBER: u32 = 51;
+        let bounds = ScreenRect {
+            x: -500.0,
+            y: 300.0,
+            width: 400.0,
+            height: 200.0,
+        };
+        let point = ScreenPoint {
+            x: -420.0,
+            y: 330.0,
+        };
+        for (button, down) in [
+            (PointerButton::Left, true),
+            (PointerButton::Right, false),
+            (PointerButton::Middle, true),
+        ] {
+            let event = window_event(987_654, bounds, point, button, down, 2).unwrap();
+            assert_eq!(event.get_integer_value_field(WINDOW_NUMBER), 987_654);
+            assert_eq!(
+                event.get_integer_value_field(EventField::MOUSE_EVENT_CLICK_STATE),
+                2
+            );
+            let at = event.location();
+            assert!((at.x - 80.0).abs() < 0.01 && (at.y - 30.0).abs() < 0.01);
         }
     }
 

@@ -799,10 +799,10 @@ fn terminate_application(
 // mouse-down hit test on the main thread; CG metadata resolves that one window.
 // Rectangle ordering alone wrongly treats Dock/Stage Manager pass-through
 // surfaces as full-screen occluders.
-pub(super) fn validate_pointer_owner(
+pub(super) fn owned_window_at(
     pid: i32,
     point: nexus_cua_protocol::ScreenPoint,
-) -> Result<(), DriverError> {
+) -> Result<(u32, ScreenRect), DriverError> {
     let mut below = 0;
     for _ in 0..16 {
         let number = super::main_thread::window_at(point, below)?;
@@ -820,11 +820,24 @@ pub(super) fn validate_pointer_owner(
                 }
                 let value = unsafe { CFType::wrap_under_get_rule(pointer) };
                 let dictionary = value.downcast::<CFDictionary>()?;
-                i32::try_from(dictionary_i64(&dictionary, unsafe { kCGWindowOwnerPID })?).ok()
+                let owner =
+                    i32::try_from(dictionary_i64(&dictionary, unsafe { kCGWindowOwnerPID })?)
+                        .ok()?;
+                let frame = dictionary_rect(&dictionary, unsafe { kCGWindowBounds })?;
+                Some((
+                    owner,
+                    ScreenRect {
+                        x: frame.origin.x,
+                        y: frame.origin.y,
+                        width: frame.size.width,
+                        height: frame.size.height,
+                    },
+                ))
             });
-        if owner == Some(pid) {
-            return Ok(());
+        if let Some((_, bounds)) = owner.filter(|(owner, _)| *owner == pid) {
+            return Ok((window_id, bounds));
         }
+        let owner = owner.map(|(owner, _)| owner);
         if owner.and_then(|owner| u32::try_from(owner).ok()) == Some(std::process::id()) {
             below = number;
             continue;

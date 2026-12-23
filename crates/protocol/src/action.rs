@@ -253,6 +253,18 @@ impl Action {
                 | Self::Drag { .. }
         )
     }
+
+    /// Whether native input reaches the application without the system pointer.
+    pub fn is_pointer_free(&self) -> bool {
+        matches!(
+            self,
+            Self::ClickPoint {
+                delivery: DeliveryPreference::Background,
+                ..
+            } | Self::TypeText { .. }
+                | Self::PressKeys { .. }
+        )
+    }
 }
 
 /// A deterministic predicate evaluated against fresh platform state.

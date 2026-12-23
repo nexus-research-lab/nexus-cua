@@ -16,7 +16,7 @@ import (
 	cua "github.com/nexus-research-lab/nexus-cua/sdk/go"
 )
 
-func init() { calmInterval = time.Millisecond }
+func init() { calmInterval, reactionInterval = time.Millisecond, time.Millisecond }
 
 // desk is a fake runtime with one 400x200 picture over a 200x100 point display.
 type desk struct {
@@ -177,6 +177,7 @@ func public(c cua.ErrorCode, status cua.MutationStatus) error {
 func TestBatchRunsWithoutLookingAgain(t *testing.T) {
 	d := newDesk()
 	o := begin(t, d, Options{})
+	o.clicks.accepts = true
 	d.looks = 0
 	between := 0
 	d.after = func(int) { between = d.looks }
@@ -274,6 +275,7 @@ func TestConfirmation(t *testing.T) {
 	d.elements = []cua.AccessibilityElement{{Role: "button", Name: "发送", Enabled: true, ScreenBounds: &cua.ScreenRect{X: 1130, Y: 40, Width: 40, Height: 20}}}
 	asked, answer := 0, errors.New("no")
 	o := begin(t, d, Options{Confirm: func(_ context.Context, _ App, _ Step, name string) error { asked++; return answer }})
+	o.clicks.accepts = true
 	if report := do(t, o, at("click", 300, 100)); report.Outcome != Declined || len(d.actions) != 0 {
 		t.Fatalf("%+v", report)
 	}
@@ -432,6 +434,98 @@ func TestResultWaitsForAMenuThatOpensLate(t *testing.T) {
 	shown, err := decode(report.Frame.Image)
 	if err != nil || luma(shown, 200, 100) < 200 {
 		t.Fatal("the picture was taken before the menu opened")
+	}
+}
+
+// routes lists how each click reached the app: d directly, p with the pointer.
+func (d *desk) routes() string {
+	var b strings.Builder
+	for _, action := range d.actions {
+		if click, ok := action.(cua.ClickPoint); ok {
+			b.WriteByte(map[cua.DeliveryPreference]byte{cua.DeliveryPreferenceBackground: 'd', cua.DeliveryPreferenceForeground: 'p'}[click.Delivery])
+		}
+	}
+	return b.String()
+}
+
+func (d *desk) direct() bool {
+	click, ok := d.actions[len(d.actions)-1].(cua.ClickPoint)
+	return ok && click.Delivery == cua.DeliveryPreferenceBackground
+}
+
+func TestClicksLeaveThePointerAloneWhenTheAppReacts(t *testing.T) {
+	d := newDesk()
+	o := begin(t, d, Options{})
+	d.after = func(int) { d.shade[image.Pt(100, 100)] ^= 40 }
+	report := do(t, o, at("click", 100, 100), at("double_click", 100, 100), at("right_click", 100, 100))
+	if d.routes() != "ddd" || report.Completed != 3 || report.Borrowed != 0 {
+		t.Fatalf("%s %+v", d.routes(), report)
+	}
+}
+
+func TestClickBorrowsThePointerWhenTheAppIgnoresDirectOnes(t *testing.T) {
+	d := newDesk()
+	o := begin(t, d, Options{})
+	d.after = func(int) {
+		if !d.direct() {
+			d.shade[image.Pt(100, 100)] ^= 40
+		}
+	}
+	report := do(t, o, at("click", 100, 100), at("click", 100, 100))
+	if d.routes() != "dpp" || report.Completed != 2 || report.Borrowed != 2 {
+		t.Fatalf("%s %+v", d.routes(), report)
+	}
+}
+
+func TestClickThatMayHaveWorkedIsNotRepeated(t *testing.T) {
+	// Something changed elsewhere: only a second request uses the pointer.
+	d := newDesk()
+	o := begin(t, d, Options{})
+	d.after = func(int) { d.shade[image.Pt(300, 100)] ^= 40 }
+	if do(t, o, at("click", 60, 60)); d.routes() != "d" {
+		t.Fatal(d.routes())
+	}
+	if do(t, o, at("click", 62, 60)); d.routes() != "dp" {
+		t.Fatal(d.routes())
+	}
+
+	// An app known to react is not clicked twice either.
+	d = newDesk()
+	o = begin(t, d, Options{})
+	d.after = func(call int) {
+		if call == 1 {
+			d.shade[image.Pt(100, 100)] ^= 40
+		}
+	}
+	if do(t, o, at("click", 100, 100), at("click", 300, 60)); d.routes() != "dd" {
+		t.Fatal(d.routes())
+	}
+}
+
+func TestRiskyClickIsNeverRepeatedAutomatically(t *testing.T) {
+	d := newDesk()
+	o := begin(t, d, Options{Confirm: func(context.Context, App, Step, string) error { return nil }})
+	step := at("click", 100, 100)
+	step.Risk = "sends the message"
+	if report := do(t, o, step); report.Outcome != Uncertain || d.routes() != "d" {
+		t.Fatalf("%s %+v", d.routes(), report)
+	}
+	if report := do(t, o, step); report.Outcome != Done || d.routes() != "dp" {
+		t.Fatalf("%s %+v", d.routes(), report)
+	}
+}
+
+func TestClickWorksWithoutADirectRoute(t *testing.T) {
+	d := newDesk()
+	o := begin(t, d, Options{})
+	d.fail = func(call int) error {
+		if call == 1 {
+			return public(cua.ErrorUnsupported, cua.MutationNotDispatched)
+		}
+		return nil
+	}
+	if report := do(t, o, at("click", 100, 100), at("click", 300, 100)); report.Outcome != Done || d.routes() != "pp" {
+		t.Fatalf("%s %+v", d.routes(), report)
 	}
 }
 

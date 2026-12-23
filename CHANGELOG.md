@@ -21,6 +21,14 @@ file.
 - Add `paste: true` to `type_text` on macOS. The text arrives in one piece, so
   input methods, completion and automatic indentation cannot change it. The
   clipboard is then put back in every format, including pictures and files.
+- Background clicks on macOS now name their window, which AppKit requires, and
+  accept application-scene observations, including open menus and dialogs. The
+  system pointer stays where the user has it. Moving the pointer no longer
+  interrupts background clicks or keyboard input. A foreground click, scroll or
+  drag against a scene puts the pointer back afterwards.
+- `sdk/go/assist/operate` clicks without the user's pointer. If an app does not
+  react, it borrows the pointer once and remembers that app. It never repeats a
+  click that may have worked, or one that needed a confirmation.
 - `press_keys` can tap one modifier alone on macOS, such as
   `["shift","shift"]` for a double Shift. An unsupported key now reports
   `not_dispatched` instead of `indeterminate`.

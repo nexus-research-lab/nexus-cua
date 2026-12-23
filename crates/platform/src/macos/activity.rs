@@ -342,9 +342,12 @@ fn make_tap(
                 };
                 guards.1.update(kind, code, event.get_flags());
             }
+            let only_moved = matches!(kind, CGEventType::MouseMoved) && !guards.1.held();
             for guard in &guards.0 {
                 if lost {
                     guard.activity_monitor_failed();
+                } else if only_moved {
+                    guard.record_pointer_movement();
                 } else {
                     guard.record_user_input_state(guards.1.held());
                 }

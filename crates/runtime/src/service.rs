@@ -1338,6 +1338,7 @@ impl Runtime {
         let session = self.session(&input.session_id).await?;
         validate_action_authority(&session, &input.action)?;
         let mut guard = session.action_guard();
+        guard.pointer_free = input.action.is_pointer_free();
         guard.wait_until_idle().await?;
         let _foreground_lane = if input.action.requires_foreground() {
             Some(self.foreground_lane.try_lock().map_err(|_| {
@@ -1376,6 +1377,7 @@ impl Runtime {
             }
             validate_action(&input.action, observation.screenshot_mapping)?;
             guard.observed_at = Some(observation.created_at);
+            guard.returns_pointer = observation.application_scene;
             guard.check_observation()?;
             let driver_action = resolve_action(&input.action, observation)?;
             observation.status = ObservationStatus::InFlight;

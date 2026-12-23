@@ -539,7 +539,8 @@ impl DesktopDriver for MockDriver {
             DriverAction::ClickPoint {
                 delivery: DeliveryPreference::Background,
                 ..
-            } => (DeliveryMode::Background, false),
+            }
+            | DriverAction::ClickScene { .. } => (DeliveryMode::Background, false),
             _ if allow_foreground => (DeliveryMode::Foreground, false),
             _ => panic!("test runtime must reject foreground action before driver dispatch"),
         };
@@ -2181,7 +2182,7 @@ async fn multi_application_window_listing_enumerates_once_with_full_authority_sc
 }
 
 #[tokio::test]
-async fn scene_observation_keeps_session_authority_and_rejects_background_delivery() {
+async fn scene_observation_keeps_session_authority_and_clicks_in_the_background() {
     let root = artifact_root();
     let driver = Arc::new(MockDriver::new());
     let runtime = Runtime::new(driver.clone(), RuntimeConfig::new(&root)).expect("runtime");
@@ -2203,7 +2204,7 @@ async fn scene_observation_keeps_session_authority_and_rejects_background_delive
     let screenshot = scene.screenshot.as_ref().expect("scene screenshot");
     assert!(screenshot.mapping.screen_bounds.x < 0.0);
     assert_ne!(screenshot.mapping.screen_bounds, scene.window_screen_bounds);
-    let error = runtime
+    let CommandResult::ActionPerformed(clicked) = runtime
         .execute(Command::PerformAction(
             nexus_cua_protocol::PerformActionInput {
                 observe_after: None,
@@ -2219,8 +2220,11 @@ async fn scene_observation_keeps_session_authority_and_rejects_background_delive
             },
         ))
         .await
-        .expect_err("scene must not route menu coordinates to the anchor's background window");
-    assert_eq!(error.code, ErrorCode::Unsupported);
+        .expect("the driver resolves the scene's own window")
+    else {
+        panic!("action result")
+    };
+    assert_eq!(clicked.delivery_mode, DeliveryMode::Background);
     let second = open_session(&runtime, PermissionMode::ReadOnly).await;
     let calls = driver.observation_calls.load(Ordering::SeqCst);
     let error = runtime

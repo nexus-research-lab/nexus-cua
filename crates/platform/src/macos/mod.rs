@@ -786,7 +786,11 @@ impl DesktopDriver for MacosDriver {
             )
             .mutation_not_dispatched());
         }
-        if matches!(&action, DriverAction::ClickPoint { .. }) && !CGPreflightPostEventAccess() {
+        if matches!(
+            &action,
+            DriverAction::ClickPoint { .. } | DriverAction::ClickScene { .. }
+        ) && !CGPreflightPostEventAccess()
+        {
             return Err(DriverError::new(
                 DriverErrorKind::PermissionRequired,
                 "macOS event-synthesis permission is required",
@@ -1010,10 +1014,11 @@ impl MacosDriver {
                     ActionEvidenceKind::NativeReadback,
                 )
             }
-            background_click @ DriverAction::ClickPoint {
+            background_click @ (DriverAction::ClickPoint {
                 delivery: DeliveryPreference::Background,
                 ..
-            } => {
+            }
+            | DriverAction::ClickScene { .. }) => {
                 return self
                     .dispatch_background_click(current, background_click)
                     .await;
@@ -1124,12 +1129,32 @@ impl MacosDriver {
                 point,
                 button,
                 count,
-                delivery,
+                delivery: DeliveryPreference::Background,
+            } => InputAction::ClickWindow {
+                point,
+                button,
+                count,
+                window: Some((window.window_number, window.screen_bounds)),
+            },
+            DriverAction::ClickScene {
+                point,
+                button,
+                count,
+            } => InputAction::ClickWindow {
+                point,
+                button,
+                count,
+                window: None,
+            },
+            DriverAction::ClickPoint {
+                point,
+                button,
+                count,
+                delivery: DeliveryPreference::Foreground,
             } => InputAction::Click {
                 point,
                 button,
                 count,
-                background: delivery == DeliveryPreference::Background,
             },
             DriverAction::PressPoint {
                 point,

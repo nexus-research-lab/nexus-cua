@@ -327,7 +327,11 @@ serialized input actor before pointer dispatch. macOS requests AppKit mouse-down
 bounded queue, then resolves ownership on the serialized input actor; Windows checks
 the process owning WindowFromPoint, permitting same-process popups. Pointer
 actions do not first raise the target and erase evidence of foreign occlusion.
-Move-only and explicit background clicks are exempt from this foreground check.
+Moving the pointer with nothing held counts as user input only for actions that
+use the system pointer. Background clicks, `type_text` and `press_keys` reach
+the application directly and continue; clicks, keys and scrolling by the user
+still pause them.
+Move-only and explicit exact-window background clicks are exempt from this foreground check.
 Scroll first moves the cursor to its target. Unowned points fail not_dispatched
 with observe_window guidance. This does not implement application-scene capture.
 
@@ -371,8 +375,12 @@ covers one display. Move the anchor or choose another window for another display
 The scene fingerprint binds display identity, display bounds, anchor generation,
 anchor geometry, and visual state. Session close invalidates its observations
 and artifacts. Foreground pixel dispatch still checks native process ownership;
-background clicks against scene observations return `unsupported` before dispatch.
-Exact-window observation remains available for background delivery. No implicit
+a `background` click against a scene goes to whichever of the application's own
+windows, menus or dialogs is on top at that point, and fails with
+`target_unavailable` when another application covers it. Drivers without this
+route return `unsupported` before dispatch; Windows currently does. After a
+foreground click, scroll or drag against a scene, macOS puts the pointer back
+where the user had it. No implicit
 capture fallback can expose an unfiltered desktop.
 
 MCP `observe_window` selects this operation with `application_scene=true`;

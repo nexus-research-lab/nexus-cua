@@ -108,6 +108,8 @@ type Report struct {
 	Completed int
 	Detail    string
 	Frame     *Frame
+	// Borrowed counts actions that had to use the user's own pointer.
+	Borrowed int
 }
 
 type stop struct {
@@ -129,6 +131,9 @@ type Operator struct {
 	latest  *view
 	planned *view
 	yielded bool
+	clicks  clicks
+	// borrowed counts actions of this batch that used the user's pointer.
+	borrowed int
 
 	// life guards what Close must reach while a batch is running.
 	life    sync.Mutex
@@ -217,7 +222,7 @@ func (o *Operator) Do(ctx context.Context, steps []Step) (Report, error) {
 			return Report{}, fmt.Errorf("operate: step %d: %w", i+1, err)
 		}
 	}
-	o.yielded = false
+	o.yielded, o.borrowed = false, 0
 	report := Report{Outcome: Done}
 	for _, step := range steps {
 		err := o.redirected(ctx)
@@ -239,6 +244,7 @@ func (o *Operator) Do(ctx context.Context, steps []Step) (Report, error) {
 		}
 		break
 	}
+	report.Borrowed = o.borrowed
 	if report.Completed > 0 && !o.yielded {
 		o.calm(ctx)
 	}
@@ -324,8 +330,9 @@ func (o *Operator) step(ctx context.Context, step Step) error {
 	if step.Do == "point" {
 		return o.point(ctx, step, x, y)
 	}
-	clicks := step.Do == "click" || step.Do == "double_click"
-	if step.Risk != "" || clicks && riskyName(event.Control) {
+	left := step.Do == "click" || step.Do == "double_click"
+	risky := step.Risk != "" || left && riskyName(event.Control)
+	if risky {
 		if o.options.Confirm == nil {
 			return &stop{Declined, "this step needs a confirmation the host cannot ask for"}
 		}
@@ -334,6 +341,9 @@ func (o *Operator) step(ctx context.Context, step Step) error {
 		}
 	}
 	o.present(ctx, event)
+	if left || step.Do == "right_click" {
+		return o.click(ctx, step, x, y, risky)
+	}
 	if step.pasted() && o.lends(cua.ClipboardPasteText) {
 		step.paste = true
 		_, err := o.dispatch(ctx, step, 0, x, y, toX, toY)
@@ -470,6 +480,9 @@ func (o *Operator) dispatch(ctx context.Context, step Step, index int, x, y, toX
 		}, callTimeout)
 		o.latest = nil
 		if err == nil {
+			if step.pointed() && !step.direct {
+				o.borrowed++
+			}
 			if output.Observation != nil {
 				// A failed follow-up read only costs a fresh one later.
 				_ = o.accept(*output.Observation)
@@ -845,6 +858,9 @@ func (o *Operator) start(ctx context.Context, app App) error {
 		return errors.Join(errors.New("operate: operator is closed"), ignoreGone(o.client.CloseSession(clean, opened.SessionID, cleanupTimeout)))
 	}
 	admitted := appOf(*target)
+	if o.clicks.app != admitted.ApplicationID {
+		o.clicks = clicks{app: admitted.ApplicationID}
+	}
 	o.app = &admitted
 	return nil
 }
