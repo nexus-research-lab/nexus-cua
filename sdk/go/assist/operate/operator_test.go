@@ -515,7 +515,7 @@ func TestRiskyClickIsNeverRepeatedAutomatically(t *testing.T) {
 	}
 }
 
-func TestClickWorksWithoutADirectRoute(t *testing.T) {
+func TestClickTheDriverRefusesBorrowsThePointerOnlyThatTime(t *testing.T) {
 	d := newDesk()
 	o := begin(t, d, Options{})
 	d.fail = func(call int) error {
@@ -524,7 +524,8 @@ func TestClickWorksWithoutADirectRoute(t *testing.T) {
 		}
 		return nil
 	}
-	if report := do(t, o, at("click", 100, 100), at("click", 300, 100)); report.Outcome != Done || d.routes() != "pp" {
+	d.after = func(int) { d.shade[image.Pt(300, 100)] ^= 40 }
+	if report := do(t, o, at("click", 100, 100), at("click", 300, 100)); report.Outcome != Done || report.Borrowed != 1 || d.routes() != "pd" {
 		t.Fatalf("%s %+v", d.routes(), report)
 	}
 }

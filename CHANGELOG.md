@@ -28,7 +28,11 @@ file.
   drag against a scene puts the pointer back afterwards.
 - `sdk/go/assist/operate` clicks without the user's pointer. If an app does not
   react, it borrows the pointer once and remembers that app. It never repeats a
-  click that may have worked, or one that needed a confirmation.
+  click that may have worked, or one that needed a confirmation. Items of an
+  open menu are always clicked with the pointer, which then returns.
+- Background right and middle clicks now carry their button number, so Java
+  applications such as JetBrains IDEs open their context menus. Foreground
+  clicks move onto the target in two steps, which their list menus require.
 - `press_keys` can tap one modifier alone on macOS, such as
   `["shift","shift"]` for a double Shift. An unsupported key now reports
   `not_dispatched` instead of `indeterminate`.

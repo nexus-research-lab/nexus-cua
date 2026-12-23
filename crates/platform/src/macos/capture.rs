@@ -44,6 +44,8 @@ use objc2_screen_capture_kit::{
 };
 use tokio::sync::oneshot;
 
+// kCGPopUpMenuWindowLevel
+const POP_UP_MENU_LAYER: i64 = 101;
 const COMMAND_CAPACITY: usize = 32;
 const RECYCLE_CAPACITY: usize = 2;
 const APPLICATION_CACHE_CAPACITY: usize = 256;
@@ -799,10 +801,19 @@ fn terminate_application(
 // mouse-down hit test on the main thread; CG metadata resolves that one window.
 // Rectangle ordering alone wrongly treats Dock/Stage Manager pass-through
 // surfaces as full-screen occluders.
+/// The topmost window of an application at one point.
+pub(super) struct OwnedWindow {
+    pub(super) number: u32,
+    pub(super) bounds: ScreenRect,
+    /// Menus follow the system pointer: an item takes a click only after the
+    /// pointer has moved over it.
+    pub(super) menu: bool,
+}
+
 pub(super) fn owned_window_at(
     pid: i32,
     point: nexus_cua_protocol::ScreenPoint,
-) -> Result<(u32, ScreenRect), DriverError> {
+) -> Result<OwnedWindow, DriverError> {
     let mut below = 0;
     for _ in 0..16 {
         let number = super::main_thread::window_at(point, below)?;
@@ -824,20 +835,25 @@ pub(super) fn owned_window_at(
                     i32::try_from(dictionary_i64(&dictionary, unsafe { kCGWindowOwnerPID })?)
                         .ok()?;
                 let frame = dictionary_rect(&dictionary, unsafe { kCGWindowBounds })?;
+                let layer = dictionary_i64(&dictionary, unsafe { kCGWindowLayer });
                 Some((
                     owner,
-                    ScreenRect {
-                        x: frame.origin.x,
-                        y: frame.origin.y,
-                        width: frame.size.width,
-                        height: frame.size.height,
+                    OwnedWindow {
+                        number: window_id,
+                        bounds: ScreenRect {
+                            x: frame.origin.x,
+                            y: frame.origin.y,
+                            width: frame.size.width,
+                            height: frame.size.height,
+                        },
+                        menu: layer == Some(POP_UP_MENU_LAYER),
                     },
                 ))
             });
-        if let Some((_, bounds)) = owner.filter(|(owner, _)| *owner == pid) {
-            return Ok((window_id, bounds));
-        }
-        let owner = owner.map(|(owner, _)| owner);
+        let owner = match owner {
+            Some((owner, window)) if owner == pid => return Ok(window),
+            other => other.map(|(owner, _)| owner),
+        };
         if owner.and_then(|owner| u32::try_from(owner).ok()) == Some(std::process::id()) {
             below = number;
             continue;

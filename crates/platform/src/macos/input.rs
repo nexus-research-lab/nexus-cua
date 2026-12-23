@@ -228,9 +228,14 @@ impl InputState {
                 count,
                 window,
             } => {
-                let window = match window {
-                    Some(window) => window,
-                    None => super::capture::owned_window_at(pid, point)?,
+                let window = if let Some(window) = window {
+                    window
+                } else {
+                    let window = super::capture::owned_window_at(pid, point)?;
+                    if window.menu {
+                        return Err(menu_needs_pointer());
+                    }
+                    (window.number, window.bounds)
                 };
                 self.click_window(pid, window, point, button, count)
             }
@@ -263,6 +268,10 @@ impl InputState {
     ) -> Result<(), DriverError> {
         let (down_type, up_type, native_button) = mouse_types(button);
         let point = cg_point(point);
+        // Some menus ignore the first movement they see and select an item only
+        // on the next one, so the pointer arrives in two steps.
+        let beside = CGPoint::new(point.x - 1.0, point.y);
+        let approach = self.mouse_event(CGEventType::MouseMoved, beside, native_button)?;
         let movement = self.mouse_event(CGEventType::MouseMoved, point, native_button)?;
         let mut events = Vec::with_capacity(usize::from(count));
         for click in 1..=count {
@@ -272,8 +281,10 @@ impl InputState {
             up.set_integer_value_field(EventField::MOUSE_EVENT_CLICK_STATE, i64::from(click));
             events.push((down, up));
         }
-        self.post(&movement, None)?;
-        thread::sleep(FRAME_INTERVAL);
+        for step in [approach, movement] {
+            self.post(&step, None)?;
+            thread::sleep(FRAME_INTERVAL);
+        }
         for (down, up) in events {
             self.post(&down, None)?;
             thread::sleep(Duration::from_millis(10));
@@ -613,6 +624,14 @@ impl InputState {
 /// Builds a mouse event that already names its window. The system adds the
 /// window only to events that travel with the pointer; `AppKit` drops an event
 /// posted to a process without one.
+fn menu_needs_pointer() -> DriverError {
+    DriverError::new(
+        DriverErrorKind::Unsupported,
+        "an open menu only takes clicks from the system pointer",
+    )
+    .mutation_not_dispatched()
+}
+
 fn window_event(
     number: u32,
     bounds: ScreenRect,
@@ -651,9 +670,16 @@ fn window_event(
         // SAFETY: Both crates wrap the same CoreFoundation object, and the
         // owned reference moves from one wrapper to the other.
         let event = unsafe { CGEvent::from_ptr(Retained::into_raw(event).cast()) };
-        if button == PointerButton::Middle {
-            event.set_integer_value_field(EventField::MOUSE_EVENT_BUTTON_NUMBER, 2);
-        }
+        // AppKit leaves this at the left button for every event type, and Java
+        // applications read it instead of the type.
+        event.set_integer_value_field(
+            EventField::MOUSE_EVENT_BUTTON_NUMBER,
+            match button {
+                PointerButton::Left => 0,
+                PointerButton::Right => 1,
+                PointerButton::Middle => 2,
+            },
+        );
         for field in [
             EventField::MOUSE_EVENT_WINDOW_UNDER_MOUSE_POINTER,
             EventField::MOUSE_EVENT_WINDOW_UNDER_MOUSE_POINTER_THAT_CAN_HANDLE_THIS_EVENT,
@@ -788,13 +814,18 @@ mod tests {
             x: -420.0,
             y: 330.0,
         };
-        for (button, down) in [
-            (PointerButton::Left, true),
-            (PointerButton::Right, false),
-            (PointerButton::Middle, true),
+        for (button, number, down) in [
+            (PointerButton::Left, 0, true),
+            (PointerButton::Right, 1, true),
+            (PointerButton::Right, 1, false),
+            (PointerButton::Middle, 2, true),
         ] {
             let event = window_event(987_654, bounds, point, button, down, 2).unwrap();
             assert_eq!(event.get_integer_value_field(WINDOW_NUMBER), 987_654);
+            assert_eq!(
+                event.get_integer_value_field(EventField::MOUSE_EVENT_BUTTON_NUMBER),
+                number
+            );
             assert_eq!(
                 event.get_integer_value_field(EventField::MOUSE_EVENT_CLICK_STATE),
                 2

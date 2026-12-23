@@ -58,7 +58,7 @@ func (o *Operator) click(ctx context.Context, step Step, x, y float64, risky boo
 		if code(err) != cua.ErrorUnsupported || uncertain(err) {
 			return err
 		}
-		o.clicks.refuses = true
+		// This may be one open menu, so the next click tries directly again.
 		_, err = o.dispatch(ctx, step, 0, x, y, 0, 0)
 		return err
 	}

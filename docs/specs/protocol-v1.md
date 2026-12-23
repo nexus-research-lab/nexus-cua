@@ -378,7 +378,9 @@ and artifacts. Foreground pixel dispatch still checks native process ownership;
 a `background` click against a scene goes to whichever of the application's own
 windows, menus or dialogs is on top at that point, and fails with
 `target_unavailable` when another application covers it. Drivers without this
-route return `unsupported` before dispatch; Windows currently does. After a
+route return `unsupported` before dispatch; Windows currently does. macOS does
+so for an open menu, whose items follow the system pointer; send that click with
+`foreground` delivery. After a
 foreground click, scroll or drag against a scene, macOS puts the pointer back
 where the user had it. No implicit
 capture fallback can expose an unfiltered desktop.
