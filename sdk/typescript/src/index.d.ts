@@ -5,7 +5,7 @@ export const DEFAULT_RECONCILIATION_HORIZON_MS: number;
 export type Platform = "macos" | "windows" | "unsupported";
 export type CaptureMode = "window" | "display" | "application_scene";
 export type InputRoute = "semantic" | "system" | "background" | "foreground";
-export type ClipboardOperation = "read_text" | "write_text";
+export type ClipboardOperation = "read_text" | "write_text" | "paste_text";
 export type PermissionState = "granted" | "denied" | "not_determined" | "not_applicable" | "unknown";
 export type PermissionMode = "read_only" | "bounded";
 export type AccessibilityMode = "disabled" | "interactive" | "full";
@@ -262,7 +262,7 @@ export type Action =
   | { kind: "select_element"; element_ref: string }
   | { kind: "set_expanded"; element_ref: string; expanded: boolean }
   | { kind: "move_pointer"; point: NormalizedPoint; duration_ms: number }
-  | { kind: "type_text"; text: SensitiveText }
+  | { kind: "type_text"; text: SensitiveText; paste?: boolean }
   | { kind: "press_keys"; keys: string[] }
   | { kind: "scroll"; point: NormalizedPoint; delta_x: number; delta_y: number }
   | { kind: "drag"; from: NormalizedPoint; to: NormalizedPoint; duration_ms: number };

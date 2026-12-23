@@ -1439,6 +1439,8 @@ fn unsupported_key(key: &str) -> DriverError {
         DriverErrorKind::Unsupported,
         format!("unsupported normalized key: {key}"),
     )
+    // Keys are resolved before the first event is sent.
+    .mutation_not_dispatched()
 }
 
 fn input_failure(message: &str) -> DriverError {

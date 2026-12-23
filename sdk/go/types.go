@@ -55,6 +55,8 @@ type ClipboardOperation string
 const (
 	ClipboardReadText  ClipboardOperation = "read_text"
 	ClipboardWriteText ClipboardOperation = "write_text"
+	// ClipboardPasteText means TypeText accepts Paste.
+	ClipboardPasteText ClipboardOperation = "paste_text"
 )
 
 type DeliveryPreference string
@@ -645,6 +647,9 @@ func (MovePointer) closedAction() {}
 
 type TypeText struct {
 	Text SensitiveText `json:"text"`
+	// Paste delivers the text in one piece and puts every clipboard format
+	// back. It needs clipboard read and write authority.
+	Paste bool `json:"paste,omitempty"`
 }
 
 func (TypeText) closedAction() {}

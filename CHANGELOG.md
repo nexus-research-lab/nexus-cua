@@ -5,6 +5,86 @@ file.
 
 ## [Unreleased]
 
+### Added
+
+- Add an optional macOS stage helper that shows an agent's own pointer and
+  temporary rings, boxes, arrows, spotlights and labels. Any host can drive it
+  over a small JSON-lines protocol, and Go hosts can use `sdk/go/assist`.
+  Pointer arrival is acknowledged, so a host can show an action before sending
+  it. The helper owns no permission, input or capture. Build it from source
+  with `make stage`.
+- Add `sdk/go/assist/operate`, a model-neutral loop for live desktop help. A
+  host submits a few steps against the latest picture. The operator checks each
+  target, stops when the screen changes, waits while the user is working, and
+  asks the host before steps that look like sending, paying or deleting. Its
+  pictures are cropped to the app, including open menus and dialogs.
+- Add `paste: true` to `type_text` on macOS. The text arrives in one piece, so
+  input methods, completion and automatic indentation cannot change it. The
+  clipboard is then put back in every format, including pictures and files.
+- Background clicks on macOS now name their window, which AppKit requires, and
+  accept application-scene observations, including open menus and dialogs. The
+  system pointer stays where the user has it. Moving the pointer no longer
+  interrupts background clicks or keyboard input. A foreground click, scroll or
+  drag against a scene puts the pointer back afterwards.
+- `sdk/go/assist/operate` clicks without the user's pointer. If an app does not
+  react, it borrows the pointer once and remembers that app. It never repeats a
+  click that may have worked, or one that needed a confirmation. Items of an
+  open menu are always clicked with the pointer, which then returns.
+- Background right and middle clicks now carry their button number, so Java
+  applications such as JetBrains IDEs open their context menus. Foreground
+  clicks move onto the target in two steps, which their list menus require.
+- `press_keys` can tap one modifier alone on macOS, such as
+  `["shift","shift"]` for a double Shift. An unsupported key now reports
+  `not_dispatched` instead of `indeterminate`.
+
+- Add bounded event-driven sampling and verified window image region
+  updates to the Go live SDK. The macOS chart lab now withdraws guidance
+  when controls move. Run `make live-frame-test-macos` for the dedicated
+  read-only capture check on an unlocked Mac with Go 1.24+.
+  On macOS, a blank stream sample invalidates old pixels immediately.
+  Observation can wait for a fresh complete frame within the original
+  one-second budget. Input preflight rejects blank frames immediately.
+
+- Support opt-in, read-only region guidance on an exact window in the Go
+  live SDK. Unchanged images produce no new frame. A fresh image and
+  geometry check precede each outline. No coordinate action is issued.
+
+- Add an opt-in macOS chart lab with a separate pointer, a small set of
+  typed or locally dictated Chinese phrases, read-only guidance, explicit
+  selection grants and interruptible two-step edits. It can re-read the
+  selected style or legend and revise a plan before its first step. A hidden
+  AppKit test runs the same steering script without desktop permissions.
+  A lost mutation reply retires the example grant before read-only
+  reconciliation. Run
+  `make live-chart-macos` from source.
+
+- Give trusted Go hosts a live session helper for read-only guidance,
+  interruptible action previews, verified semantic changes and same-request
+  reconciliation. The Go IPC client now also interrupts pending reads and
+  writes when its context is canceled. Draft or speech onset can retire
+  the prior turn immediately. Unfinished revisions can point but cannot
+  write. Verification can recover from temporary window loss within its
+  existing read budget. The Go host can also track up to eight named
+  controls and receive only changed facts with no executable references.
+  Build read-only or explicitly scoped semantic grants with `live.Manifest`
+  and bind an existing SDK client or trusted host wrapper with `live.Bind`.
+
+### Fixed
+
+- Withhold new live edits after a native takeover, including delayed
+  responses and takeovers discovered by reconciliation. Distinguish the
+  chart's current selection from a proposed action and show when a new
+  grant is needed.
+
+- Revalidate checkbox, selection and disclosure state on the native actor
+  before acting, including an intervening manual edit. macOS mixed checkbox
+  values are reported as unavailable. The driver chooses a single selection
+  mechanism before dispatch instead of retrying after an ambiguous AX error.
+
+- Keep a bounded authenticated stop path for live sessions when ordinary
+  local connections, running requests, or retained responses fill up. Closing
+  a session preserves all previously admitted mutation evidence.
+
 ### Changed
 
 - Build macOS x86_64 release archives on Intel runners, with an artifact-only

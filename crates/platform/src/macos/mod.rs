@@ -34,7 +34,7 @@ use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
 use objc2_core_graphics::CGPreflightPostEventAccess;
 
 use capture::{CaptureActor, NativeWindow};
-use clipboard::ClipboardActor;
+use clipboard::{ClipboardActor, PASTE_READ_WINDOW};
 use input::{InputAction, InputActor};
 use semantic::{SemanticAction, SemanticActor};
 use tokio::sync::Semaphore;
@@ -320,7 +320,11 @@ impl DesktopDriver for MacosDriver {
                 InputRoute::Foreground,
             ],
             application_lifecycle: vec![ApplicationLifecycleOperation::Launch],
-            clipboard: vec![ClipboardOperation::ReadText, ClipboardOperation::WriteText],
+            clipboard: vec![
+                ClipboardOperation::ReadText,
+                ClipboardOperation::WriteText,
+                ClipboardOperation::PasteText,
+            ],
             actions: vec![
                 ActionKind::FocusWindow,
                 ActionKind::SetWindowBounds,
@@ -782,7 +786,11 @@ impl DesktopDriver for MacosDriver {
             )
             .mutation_not_dispatched());
         }
-        if matches!(&action, DriverAction::ClickPoint { .. }) && !CGPreflightPostEventAccess() {
+        if matches!(
+            &action,
+            DriverAction::ClickPoint { .. } | DriverAction::ClickScene { .. }
+        ) && !CGPreflightPostEventAccess()
+        {
             return Err(DriverError::new(
                 DriverErrorKind::PermissionRequired,
                 "macOS event-synthesis permission is required",
@@ -1006,10 +1014,11 @@ impl MacosDriver {
                     ActionEvidenceKind::NativeReadback,
                 )
             }
-            background_click @ DriverAction::ClickPoint {
+            background_click @ (DriverAction::ClickPoint {
                 delivery: DeliveryPreference::Background,
                 ..
-            } => {
+            }
+            | DriverAction::ClickScene { .. }) => {
                 return self
                     .dispatch_background_click(current, background_click)
                     .await;
@@ -1120,12 +1129,32 @@ impl MacosDriver {
                 point,
                 button,
                 count,
-                delivery,
+                delivery: DeliveryPreference::Background,
+            } => InputAction::ClickWindow {
+                point,
+                button,
+                count,
+                window: Some((window.window_number, window.screen_bounds)),
+            },
+            DriverAction::ClickScene {
+                point,
+                button,
+                count,
+            } => InputAction::ClickWindow {
+                point,
+                button,
+                count,
+                window: None,
+            },
+            DriverAction::ClickPoint {
+                point,
+                button,
+                count,
+                delivery: DeliveryPreference::Foreground,
             } => InputAction::Click {
                 point,
                 button,
                 count,
-                background: delivery == DeliveryPreference::Background,
             },
             DriverAction::PressPoint {
                 point,
@@ -1139,7 +1168,23 @@ impl MacosDriver {
             DriverAction::MovePointer { point, duration_ms } => {
                 InputAction::Move { point, duration_ms }
             }
-            DriverAction::TypeText { text } => InputAction::TypeText(text),
+            DriverAction::TypeText { text, paste: true } => {
+                self.clipboard.lend(text).await?;
+                let result = self
+                    .input
+                    .perform(
+                        window.pid,
+                        InputAction::PressKeys(vec!["command".to_owned(), "v".to_owned()]),
+                    )
+                    .await;
+                self.clipboard.give_back_after(if result.is_ok() {
+                    PASTE_READ_WINDOW
+                } else {
+                    std::time::Duration::ZERO
+                });
+                return result;
+            }
+            DriverAction::TypeText { text, paste: false } => InputAction::TypeText(text),
             DriverAction::PressKeys { keys } => InputAction::PressKeys(keys),
             DriverAction::Scroll {
                 point,

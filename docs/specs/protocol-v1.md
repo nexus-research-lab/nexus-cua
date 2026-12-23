@@ -117,6 +117,18 @@ longer matches. Success returns a fresh ref and coherent native read-back
 evidence. The protocol supports plain text only; clipboard content is sensitive
 and must never be logged or persisted.
 
+A driver that also advertises `paste_text` accepts `paste: true` on
+`type_text`. It delivers the text as one paste, which avoids input methods,
+completion and automatic indentation, and then puts back every readable native
+format, including pictures and files. Newer clipboard content is never
+overwritten. The action needs clipboard read and write authority. Content that
+cannot be read back, and therefore not preserved, fails with
+`unsupported/not_dispatched`; nothing was replaced. macOS implements this.
+
+`press_keys` with one modifier alone taps it. On macOS, repeating it, such as
+`["shift","shift"]`, is a double tap. An unsupported chord is always
+`not_dispatched`.
+
 `set_window_bounds` changes logical top-left screen geometry and
 `set_window_minimized` minimizes or restores the exact guarded window. Both
 require their own action-kind grants, are observation-bound, invalidate prior
@@ -221,7 +233,12 @@ ID and never redispatches the command.
 
 Completed results remain replayable for a configurable horizon whose default
 is 10 minutes. The bounded ledger never evicts an unexpired result to admit a
-new mutation; capacity returns `busy`. After the horizon the outcome is
+new mutation. Full ordinary capacity returns `busy`. An authenticated
+`close_session` for a live session can still be admitted under the
+[bounded stop reserve](runtime-contract-v1.md). The host must cancel its own
+pending steps immediately and report revocation as unconfirmed until the
+runtime acknowledges it. Closing cannot recall prior native events.
+After the horizon the outcome is
 indeterminate and an SDK must not manufacture a new request ID. A sidecar
 restart creates a new runtime epoch, destroys the ledger, and invalidates every
 discovery, session, observation, and artifact reference.
@@ -284,7 +301,11 @@ An active stream retains its last complete frame. Observation waits at most one
 notifications invalidate it immediately. Preflight uses the latest available frame
 without a new-callback wait, alongside target identity/geometry validation. A
 first-frame timeout after one second falls back to one-shot capture for that
-request while retaining the stream. A stopped/unavailable stream is removed and
+request while retaining the stream. Blank or suspended samples discard the
+buffer immediately. Observation may wait for a new complete frame within
+one second of the original request. Persistent blank or suspended status
+fails without fallback. Preflight rejects that status immediately.
+A stopped/unavailable stream is removed and
 a subsequent observation can rebuild it. This changes no public wire fields.
 
 C7: `scroll` accepts an explicit normalized point and deltas only. The removed
@@ -306,7 +327,11 @@ serialized input actor before pointer dispatch. macOS requests AppKit mouse-down
 bounded queue, then resolves ownership on the serialized input actor; Windows checks
 the process owning WindowFromPoint, permitting same-process popups. Pointer
 actions do not first raise the target and erase evidence of foreign occlusion.
-Move-only and explicit background clicks are exempt from this foreground check.
+Moving the pointer with nothing held counts as user input only for actions that
+use the system pointer. Background clicks, `type_text` and `press_keys` reach
+the application directly and continue; clicks, keys and scrolling by the user
+still pause them.
+Move-only and explicit exact-window background clicks are exempt from this foreground check.
 Scroll first moves the cursor to its target. Unowned points fail not_dispatched
 with observe_window guidance. This does not implement application-scene capture.
 
@@ -350,8 +375,14 @@ covers one display. Move the anchor or choose another window for another display
 The scene fingerprint binds display identity, display bounds, anchor generation,
 anchor geometry, and visual state. Session close invalidates its observations
 and artifacts. Foreground pixel dispatch still checks native process ownership;
-background clicks against scene observations return `unsupported` before dispatch.
-Exact-window observation remains available for background delivery. No implicit
+a `background` click against a scene goes to whichever of the application's own
+windows, menus or dialogs is on top at that point, and fails with
+`target_unavailable` when another application covers it. Drivers without this
+route return `unsupported` before dispatch; Windows currently does. macOS does
+so for an open menu, whose items follow the system pointer; send that click with
+`foreground` delivery. After a
+foreground click, scroll or drag against a scene, macOS puts the pointer back
+where the user had it. No implicit
 capture fallback can expose an unfiltered desktop.
 
 MCP `observe_window` selects this operation with `application_scene=true`;
@@ -375,12 +406,19 @@ remain terminal; idle waiting does not extend either deadline.
 foreground-enabled macOS session.
 The error is not automatically retryable: later actions on that session remain
 rejected, even with a fresh observation. The host must obtain explicit renewed
-user intent before issuing a new grant. An action interrupted after native
+user intent before issuing a new grant. A host may accept that intent in advance,
+for example when a user starts a task with full access and asks it to continue
+after their own input ends. That choice belongs to the host, never the runtime. An action interrupted after native
 dispatch reports `indeterminate`; one rejected before dispatch reports
 `not_dispatched`. Reconciliation uses the original request ID without replay.
 
 macOS `input_control=granted` requires event synthesis and Input Monitoring
-permission. A foreground-enabled session fails admission with
+permission. It is a composed runtime check, not a macOS setting. From macOS
+27.3, a full System & App Protection Override grant normally satisfies both
+`accessibility` and `input_control`. A grant limited to chosen apps can report
+`accessibility=granted` while `input_control` stays denied, so hosts must check
+both. A runtime started before a grant can keep returning its earlier
+`accessibility` result; restart it after the user grants access. A foreground-enabled session fails admission with
 `permission_required` / `grant_input_monitoring_permission` when passive
 takeover detection cannot be authorized. No permission prompt is raised by a
 read operation. Monitoring failure stops affected session actions with a

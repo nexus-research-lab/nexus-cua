@@ -12,14 +12,5 @@ func (transport nativeTransport) RoundTrip(ctx context.Context, request []byte, 
 	if err != nil {
 		return nil, err
 	}
-	defer connection.Close()
-	if deadline, ok := ctx.Deadline(); ok {
-		if err := connection.SetDeadline(deadline); err != nil {
-			return nil, err
-		}
-	}
-	if err := writeFrame(connection, request, limit); err != nil {
-		return nil, err
-	}
-	return readFrame(connection, limit)
+	return exchange(ctx, connection, request, limit)
 }

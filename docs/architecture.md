@@ -181,9 +181,9 @@ scales themselves.
 ## Performance architecture
 
 - Windows capture pipelines are pooled per window with a short idle lease and
-  an LRU cap. macOS currently uses the public one-shot screenshot route; a warm
-  stream pool must meet the same coherence and memory gates before replacing
-  it.
+  an LRU cap. macOS uses session-owned ScreenCaptureKit streams with a
+  30-second idle lease, bounded complete-frame reuse, and a one-shot path
+  for cold capture or an unavailable first frame.
 - macOS accessibility attributes are fetched in batches and elements are
   revalidated immediately before action. Windows uses UI Automation cache
   requests rather than one cross-process call per property.
@@ -210,6 +210,14 @@ Remote desktop workers and optional
 VM-backed checkpoint/reset/clone live above the local-only sidecar boundary;
 their truthful capability split is defined in
 [`execution environments`](specs/execution-environments.md).
+
+## Optional assist layer
+
+Two components sit above the runtime and are never required by it. `sdk/go/live`
+locates, previews, changes and verifies one control within an existing grant.
+The [stage helper](specs/assist-stage-v1.md) shows an agent pointer and temporary
+marks in a separate process. Neither can issue authority. Chat, models, accounts
+and consent remain with the host.
 
 ## v0.1 implementation boundary
 

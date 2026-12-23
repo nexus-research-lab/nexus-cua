@@ -769,6 +769,7 @@ async fn validate_session(
         &after_select_all,
         Action::TypeText {
             text: SensitiveText::new("foreground-ready"),
+            paste: false,
         },
         ActionKind::TypeText,
     )

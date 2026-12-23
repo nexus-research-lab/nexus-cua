@@ -20,6 +20,10 @@ pub struct DriverActionGuard {
     pub(crate) expires_at: std::time::Instant,
     pub(crate) dispatch: std::sync::Arc<crate::activity::DispatchLease>,
     pub(crate) observed_at: Option<std::time::Instant>,
+    /// The action never uses the system pointer, so moving it is no conflict.
+    pub(crate) pointer_free: bool,
+    /// Pointer input gives the pointer back to where the user had it.
+    pub(crate) returns_pointer: bool,
 }
 
 impl DriverActionGuard {
@@ -34,9 +38,12 @@ impl DriverActionGuard {
             closed,
             expires_at,
             observed_at: None,
+            pointer_free: false,
+            returns_pointer: false,
             dispatch: std::sync::Arc::new(crate::activity::DispatchLease {
                 activity,
                 dispatched: std::sync::atomic::AtomicBool::new(false),
+                uses_pointer: std::sync::atomic::AtomicBool::new(false),
             }),
         }
     }
@@ -66,6 +73,29 @@ impl DriverActionGuard {
         }
     }
 
+    /// Records that the user moved the pointer with nothing held. Actions that
+    /// use the system pointer treat it as any other input; keyboard input and
+    /// background clicks, which reach the application directly, ignore it.
+    ///
+    /// # Panics
+    /// Panics if internal activity bookkeeping was poisoned by another panic.
+    pub fn record_pointer_movement(&self) {
+        let mut activity = self
+            .dispatch
+            .activity
+            .lock()
+            .expect("activity state contains no native objects");
+        activity.last_movement = Some(std::time::Instant::now());
+        if activity.pointer_dispatches != 0 {
+            self.user_took_over();
+        }
+    }
+
+    /// Whether pointer input should put the pointer back afterwards.
+    pub fn returns_pointer(&self) -> bool {
+        self.returns_pointer
+    }
+
     /// Clears a held-input marker after the native monitor confirms release.
     /// This records no new activity and never latches takeover.
     ///
@@ -92,7 +122,7 @@ impl DriverActionGuard {
             .activity
             .lock()
             .expect("activity state contains no native objects")
-            .check_observation(self.observed_at)
+            .check_observation(self.observed_at, self.pointer_free)
     }
 
     async fn wait_for_idle(
@@ -108,7 +138,7 @@ impl DriverActionGuard {
                 .activity
                 .lock()
                 .expect("activity state contains no native objects")
-                .remaining_quiet(quiet_period);
+                .remaining_quiet(quiet_period, self.pointer_free);
             if remaining.is_zero() {
                 return Ok(());
             }
@@ -201,9 +231,9 @@ impl DriverActionGuard {
             .expect("activity state contains no native objects");
         self.check()?;
         if !self.was_dispatched() {
-            activity.check_observation(self.observed_at)?;
+            activity.check_observation(self.observed_at, self.pointer_free)?;
             if !activity
-                .remaining_quiet(crate::activity::INPUT_QUIET_PERIOD)
+                .remaining_quiet(crate::activity::INPUT_QUIET_PERIOD, self.pointer_free)
                 .is_zero()
             {
                 return Err(DriverError::new(
@@ -214,6 +244,12 @@ impl DriverActionGuard {
                 .mutation_not_dispatched());
             }
             activity.active_dispatches += 1;
+            if !self.pointer_free {
+                activity.pointer_dispatches += 1;
+                self.dispatch
+                    .uses_pointer
+                    .store(true, std::sync::atomic::Ordering::Release);
+            }
             self.dispatch
                 .dispatched
                 .store(true, std::sync::atomic::Ordering::Release);
@@ -459,6 +495,17 @@ pub enum DriverAction {
         /// Requested foreground or exact-target background route.
         delivery: DeliveryPreference,
     },
+    /// Click the application's own window that is on top at a point of its
+    /// scene, without the system pointer. Another application's window there
+    /// must fail the action before dispatch.
+    ClickScene {
+        /// Logical screen coordinate resolved from the guarded scene.
+        point: ScreenPoint,
+        /// Requested pointer button.
+        button: PointerButton,
+        /// Validated click count.
+        count: u8,
+    },
     /// Hold and release a pointer button at one resolved logical screen point.
     PressPoint {
         /// Logical screen coordinate resolved from the guarded screenshot.
@@ -510,6 +557,8 @@ pub enum DriverAction {
     TypeText {
         /// Sensitive text delivered only to the native driver.
         text: SensitiveText,
+        /// Deliver through a borrowed and restored clipboard.
+        paste: bool,
     },
     /// Press one normalized key chord.
     PressKeys {
@@ -968,6 +1017,49 @@ mod action_guard_tests {
         guard.observed_at = Some(Instant::now());
         assert!(guard.begin_dispatch().is_ok());
         guard.record_user_input();
+        assert_eq!(
+            guard.check().unwrap_err().kind,
+            crate::DriverErrorKind::UserActive
+        );
+    }
+
+    #[test]
+    fn moving_the_pointer_only_disturbs_actions_that_use_it() {
+        let monitor = fresh_guard();
+        let action = |pointer_free| {
+            let mut guard = DriverActionGuard::new(
+                Arc::clone(&monitor.interruption),
+                Arc::clone(&monitor.closed),
+                monitor.expires_at,
+                Arc::clone(&monitor.dispatch.activity),
+            );
+            guard.pointer_free = pointer_free;
+            guard.observed_at = Some(Instant::now());
+            guard
+        };
+        let direct = action(true);
+        let pointer = action(false);
+        monitor.record_pointer_movement();
+        assert_eq!(
+            pointer.begin_dispatch().unwrap_err().kind,
+            crate::DriverErrorKind::StaleObservation
+        );
+        direct.begin_dispatch().unwrap();
+        monitor.record_pointer_movement();
+        assert!(direct.check().is_ok());
+        // Pressing something is still a takeover.
+        monitor.record_user_input();
+        assert_eq!(
+            direct.check().unwrap_err().kind,
+            crate::DriverErrorKind::UserActive
+        );
+    }
+
+    #[test]
+    fn moving_the_pointer_stops_an_action_that_uses_it() {
+        let guard = fresh_guard();
+        guard.begin_dispatch().unwrap();
+        guard.record_pointer_movement();
         assert_eq!(
             guard.check().unwrap_err().kind,
             crate::DriverErrorKind::UserActive

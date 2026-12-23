@@ -1780,6 +1780,7 @@ impl NexusCuaMcp {
             ObservationId::new(args.observation_id),
             Action::TypeText {
                 text: SensitiveText::new(args.text),
+                paste: false,
             },
         )
         .await

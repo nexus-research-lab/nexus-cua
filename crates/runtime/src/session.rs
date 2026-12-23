@@ -253,34 +253,10 @@ pub(crate) fn project_observation(
     )
 }
 
-fn validate_scene_delivery(
-    action: &Action,
-    observation: &ObservationRecord,
-) -> Result<(), CuaError> {
-    if observation.application_scene
-        && matches!(
-            action,
-            Action::ClickPoint {
-                delivery: nexus_cua_protocol::DeliveryPreference::Background,
-                ..
-            }
-        )
-    {
-        return Err(public_error(
-            ErrorCode::Unsupported,
-            "application scene clicks require the foreground route; use an exact-window observation for background delivery",
-            false,
-            Some("observe_window"),
-        ));
-    }
-    Ok(())
-}
-
 pub(crate) fn resolve_action(
     action: &Action,
     observation: &ObservationRecord,
 ) -> Result<DriverAction, CuaError> {
-    validate_scene_delivery(action, observation)?;
     let element = |element_ref: &ElementRef| {
         observation
             .elements
@@ -301,6 +277,18 @@ pub(crate) fn resolve_action(
         },
         Action::InvokeElement { element_ref } => DriverAction::InvokeElement {
             element_key: element_key(element_ref)?,
+        },
+        // A scene can show the application's menus and dialogs over the window
+        // it is anchored to, so the driver resolves which one was clicked.
+        Action::ClickPoint {
+            point,
+            button,
+            count,
+            delivery: nexus_cua_protocol::DeliveryPreference::Background,
+        } if observation.application_scene => DriverAction::ClickScene {
+            point: resolve_screenshot_point(*point, observation)?,
+            button: *button,
+            count: *count,
         },
         Action::ClickPoint {
             point,
@@ -346,7 +334,10 @@ pub(crate) fn resolve_action(
             point: resolve_screenshot_point(*point, observation)?,
             duration_ms: *duration_ms,
         },
-        Action::TypeText { text } => DriverAction::TypeText { text: text.clone() },
+        Action::TypeText { text, paste } => DriverAction::TypeText {
+            text: text.clone(),
+            paste: *paste,
+        },
         Action::PressKeys { keys } => DriverAction::PressKeys { keys: keys.clone() },
         Action::Scroll {
             point,

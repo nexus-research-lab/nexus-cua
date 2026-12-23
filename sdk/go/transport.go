@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"net"
 )
 
 type roundTripper interface {
@@ -12,6 +13,32 @@ type roundTripper interface {
 }
 
 type nativeTransport struct{ endpoint string }
+
+// Each exchange owns a private connection. A voice interruption or a change
+// of intent can cancel the wait before the original deadline. Closing the
+// socket does not revoke a session or recall a mutation already on its way.
+func exchange(ctx context.Context, conn net.Conn, request []byte, limit uint32) ([]byte, error) {
+	defer conn.Close()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		if err := conn.SetDeadline(deadline); err != nil {
+			return nil, err
+		}
+	}
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+	err := writeFrame(conn, request, limit)
+	var response []byte
+	if err == nil {
+		response, err = readFrame(conn, limit)
+	}
+	if err != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return response, err
+}
 
 func writeFrame(writer io.Writer, payload []byte, limit uint32) error {
 	if len(payload) == 0 || uint64(len(payload)) > uint64(limit) {

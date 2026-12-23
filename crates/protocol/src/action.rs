@@ -180,6 +180,11 @@ pub enum Action {
     TypeText {
         /// Sensitive text that must not enter logs.
         text: SensitiveText,
+        /// Deliver the text as one paste. The clipboard is borrowed and every
+        /// readable native format is put back. Requires the `paste_text`
+        /// clipboard capability and clipboard read and write authority.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        paste: bool,
     },
     /// Presses a normalized keyboard chord such as `meta+a`.
     PressKeys {
@@ -246,6 +251,18 @@ impl Action {
                 | Self::PressKeys { .. }
                 | Self::Scroll { .. }
                 | Self::Drag { .. }
+        )
+    }
+
+    /// Whether native input reaches the application without the system pointer.
+    pub fn is_pointer_free(&self) -> bool {
+        matches!(
+            self,
+            Self::ClickPoint {
+                delivery: DeliveryPreference::Background,
+                ..
+            } | Self::TypeText { .. }
+                | Self::PressKeys { .. }
         )
     }
 }

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key><string>NexusLiveChart</string>
+  <key>CFBundleIdentifier</key><string>dev.nexus.cua.live-chart</string>
+  <key>CFBundleName</key><string>Nexus Chart Lab</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>0.1</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>NSMicrophoneUsageDescription</key><string>仅在你选择口述时采集本次指令，最长 15 秒。也可以直接打字。</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>仅通过本机普通话识别理解图表示例指令，不支持时可以打字。</string>
+</dict>
+</plist>

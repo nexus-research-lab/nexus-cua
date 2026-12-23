@@ -533,7 +533,7 @@ function validateResultData(resultType, value) {
     assertClosedArray(data.capture_modes, new Set(["window", "display", "application_scene"]), "capture mode");
     assertClosedArray(data.input_routes, new Set(["semantic", "system", "background", "foreground"]), "input route");
     assertClosedArray(data.application_lifecycle, new Set(["launch"]), "application lifecycle operation");
-    assertClosedArray(data.clipboard, new Set(["read_text", "write_text"]), "clipboard operation");
+    assertClosedArray(data.clipboard, new Set(["read_text", "write_text", "paste_text"]), "clipboard operation");
     assertClosedArray(data.actions, ACTION_KINDS, "action kind");
   } else if (resultType === "permission_status") {
     const states = new Set(["granted", "denied", "not_determined", "not_applicable", "unknown"]);

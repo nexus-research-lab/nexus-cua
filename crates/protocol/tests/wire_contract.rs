@@ -25,6 +25,7 @@ fn sensitive_values_are_redacted_from_debug_output() {
     let token = AuthorizationToken::new("transport-secret");
     let action = Action::TypeText {
         text: SensitiveText::new("customer-password"),
+        paste: false,
     };
 
     assert!(!format!("{token:?}").contains("transport-secret"));

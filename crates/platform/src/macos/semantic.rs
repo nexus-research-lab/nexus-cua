@@ -34,7 +34,6 @@ use nexus_cua_protocol::{
     SensitiveText, TruncationReason,
 };
 use nexus_cua_runtime::{DriverActionGuard, DriverElement, DriverError, DriverErrorKind};
-use sha2::{Digest, Sha256};
 use tokio::sync::oneshot;
 
 const COMMAND_CAPACITY: usize = 32;
@@ -556,7 +555,7 @@ impl SemanticState {
                 continue;
             }
             visited += 1;
-            let values = match read_node(&element) {
+            let values = match read_node(&element, NodeRead::Snapshot) {
                 Ok(values) => values,
                 Err(error) if error.kind == DriverErrorKind::TargetUnresponsive => {
                     return Err(error);
@@ -634,7 +633,21 @@ impl SemanticState {
             .rev()
             .find_map(|snapshot| snapshot.elements.get(element_key))
             .ok_or_else(|| stale_element().mutation_not_dispatched())?;
-        let current = read_action_identity(&stored.element).map_err(|error| {
+        // Resolve selection support before the final identity check. Once an
+        // AX call begins even a timeout can mean the selection was applied.
+        // Never retry a write with a second AX mechanism.
+        let selection_action = if matches!(action, SemanticAction::Select)
+            && !attribute_is_settable(&stored.element, kAXSelectedAttribute)
+        {
+            Some(
+                supported_action(&stored.element, &[kAXPickAction, kAXPressAction])
+                    .map_err(DriverError::mutation_not_dispatched)?
+                    .ok_or_else(|| stale_element().mutation_not_dispatched())?,
+            )
+        } else {
+            None
+        };
+        let current = read_node(&stored.element, NodeRead::Revalidate).map_err(|error| {
             if error.kind == DriverErrorKind::TargetUnresponsive {
                 error.mutation_not_dispatched()
             } else {
@@ -655,9 +668,10 @@ impl SemanticState {
             SemanticAction::SetRangeValue(value) => {
                 set_number(&stored.element, kAXValueAttribute, value)
             }
-            SemanticAction::Select => set_boolean(&stored.element, kAXSelectedAttribute, true)
-                .or_else(|_| perform_native_action(&stored.element, kAXPickAction))
-                .or_else(|_| perform_native_action(&stored.element, kAXPressAction)),
+            SemanticAction::Select => match selection_action {
+                Some(action) => perform_native_action(&stored.element, action),
+                None => set_boolean(&stored.element, kAXSelectedAttribute, true),
+            },
             SemanticAction::SetExpanded(expanded) => {
                 set_boolean(&stored.element, kAXExpandedAttribute, expanded)
             }
@@ -694,7 +708,7 @@ fn invoke_at_point(
     // Walk a small, bounded ancestor chain without ever crossing the exact
     // revalidated target window.
     for _ in 0..8 {
-        if supports_native_action(&element, kAXPressAction)? {
+        if supported_action(&element, &[kAXPressAction])?.is_some() {
             perform_native_action(&element, kAXPressAction)?;
             return Ok(true);
         }
@@ -929,26 +943,39 @@ fn read_window_identity(
     ))
 }
 
-fn read_node(element: &AxElement) -> Result<NodeValues, DriverError> {
+#[derive(Clone, Copy)]
+enum NodeRead {
+    Snapshot,
+    Revalidate,
+}
+
+fn read_node(element: &AxElement, mode: NodeRead) -> Result<NodeValues, DriverError> {
+    // Keep the identity projection identical on the two paths. The final two
+    // fields are needed for traversal only. In particular, never fetch children
+    // while revalidating a single element.
+    let attributes = [
+        kAXRoleAttribute,
+        kAXSubroleAttribute,
+        kAXTitleAttribute,
+        kAXDescriptionAttribute,
+        kAXValueAttribute,
+        kAXEnabledAttribute,
+        kAXPositionAttribute,
+        kAXSizeAttribute,
+        kAXMinValueAttribute,
+        kAXMaxValueAttribute,
+        kAXValueIncrementAttribute,
+        kAXSelectedAttribute,
+        kAXExpandedAttribute,
+        kAXFocusedAttribute,
+        kAXChildrenAttribute,
+    ];
     let values = copy_multiple(
         element,
-        &[
-            kAXRoleAttribute,
-            kAXSubroleAttribute,
-            kAXTitleAttribute,
-            kAXDescriptionAttribute,
-            kAXValueAttribute,
-            kAXEnabledAttribute,
-            kAXFocusedAttribute,
-            kAXPositionAttribute,
-            kAXSizeAttribute,
-            kAXChildrenAttribute,
-            kAXSelectedAttribute,
-            kAXExpandedAttribute,
-            kAXMinValueAttribute,
-            kAXMaxValueAttribute,
-            kAXValueIncrementAttribute,
-        ],
+        match mode {
+            NodeRead::Snapshot => &attributes,
+            NodeRead::Revalidate => &attributes[..13],
+        },
     )?;
     let role = values.first().and_then(cf_string).unwrap_or_default();
     let subrole = values.get(1).and_then(cf_string).unwrap_or_default();
@@ -958,53 +985,7 @@ fn read_node(element: &AxElement) -> Result<NodeValues, DriverError> {
         .then(|| values.get(4).and_then(cf_string).map(bounded_string))
         .flatten();
     let checked = matches!(role.as_str(), "AXCheckBox" | "AXSwitch" | "AXRadioButton")
-        .then(|| values.get(4).and_then(cf_booleanish))
-        .flatten();
-    let range_value = range_value(
-        element,
-        values.get(4),
-        values.get(12),
-        values.get(13),
-        values.get(14),
-    );
-    let value = value.or_else(|| range_value.map(|range| range.value.to_string()));
-    Ok(NodeValues {
-        role,
-        name: bounded_string(if title.is_empty() { description } else { title }),
-        value,
-        range_value,
-        enabled: values.get(5).and_then(cf_boolean).unwrap_or(true),
-        focused: values.get(6).and_then(cf_boolean).unwrap_or(false),
-        selected: values.get(10).and_then(cf_boolean),
-        checked,
-        expanded: values.get(11).and_then(cf_boolean),
-        bounds: bounds_from_values(values.get(7), values.get(8)),
-        children: values.get(9).map(children_from_value).unwrap_or_default(),
-    })
-}
-
-fn read_action_identity(element: &AxElement) -> Result<NodeValues, DriverError> {
-    let values = copy_multiple(
-        element,
-        &[
-            kAXRoleAttribute,
-            kAXSubroleAttribute,
-            kAXTitleAttribute,
-            kAXDescriptionAttribute,
-            kAXValueAttribute,
-            kAXEnabledAttribute,
-            kAXPositionAttribute,
-            kAXSizeAttribute,
-            kAXMinValueAttribute,
-            kAXMaxValueAttribute,
-            kAXValueIncrementAttribute,
-        ],
-    )?;
-    let subrole = values.get(1).and_then(cf_string).unwrap_or_default();
-    let title = values.get(2).and_then(cf_string).unwrap_or_default();
-    let description = values.get(3).and_then(cf_string).unwrap_or_default();
-    let value = (subrole != kAXSecureTextFieldSubrole)
-        .then(|| values.get(4).and_then(cf_string).map(bounded_string))
+        .then(|| values.get(4).and_then(binary_control_state))
         .flatten();
     let range_value = range_value(
         element,
@@ -1015,17 +996,17 @@ fn read_action_identity(element: &AxElement) -> Result<NodeValues, DriverError> 
     );
     let value = value.or_else(|| range_value.map(|range| range.value.to_string()));
     Ok(NodeValues {
-        role: values.first().and_then(cf_string).unwrap_or_default(),
+        role,
         name: bounded_string(if title.is_empty() { description } else { title }),
         value,
         range_value,
         enabled: values.get(5).and_then(cf_boolean).unwrap_or(true),
-        focused: false,
-        selected: None,
-        checked: None,
-        expanded: None,
+        focused: values.get(13).and_then(cf_boolean).unwrap_or(false),
+        selected: values.get(11).and_then(cf_boolean),
+        checked,
+        expanded: values.get(12).and_then(cf_boolean),
         bounds: bounds_from_values(values.get(6), values.get(7)),
-        children: Vec::new(),
+        children: values.get(14).map(children_from_value).unwrap_or_default(),
     })
 }
 
@@ -1087,6 +1068,14 @@ fn cf_string(value: &CFType) -> Option<String> {
 
 fn cf_boolean(value: &CFType) -> Option<bool> {
     value.downcast::<CFBoolean>().map(bool::from)
+}
+
+fn binary_control_state(value: &CFType) -> Option<bool> {
+    cf_boolean(value).or_else(|| match cf_number(value)? {
+        0.0 => Some(false),
+        1.0 => Some(true),
+        _ => None,
+    })
 }
 
 fn cf_booleanish(value: &CFType) -> Option<bool> {
@@ -1199,31 +1188,18 @@ fn ax_size(value: &CFType) -> Option<CGSize> {
 }
 
 fn element_signature(values: &NodeValues) -> [u8; 32] {
-    let mut digest = Sha256::new();
-    digest.update(values.role.as_bytes());
-    digest.update([0]);
-    digest.update(values.name.as_bytes());
-    if let Some(value) = &values.value {
-        digest.update([0]);
-        digest.update(value.as_bytes());
+    crate::control::ControlIdentity {
+        role: &values.role,
+        name: &values.name,
+        value: values.value.as_deref(),
+        range: values.range_value,
+        flags: u8::from(values.enabled),
+        selected: values.selected,
+        checked: values.checked,
+        expanded: values.expanded,
+        bounds: values.bounds,
     }
-    if let Some(range) = values.range_value {
-        digest.update(range.value.to_bits().to_be_bytes());
-        digest.update(range.minimum.to_bits().to_be_bytes());
-        digest.update(range.maximum.to_bits().to_be_bytes());
-        digest.update([u8::from(range.read_only)]);
-    }
-    // Keyboard focus can change as the accessibility provider serves the
-    // snapshot. It is observable state, but not part of an element's stable
-    // identity for action revalidation.
-    digest.update([u8::from(values.enabled)]);
-    if let Some(bounds) = values.bounds {
-        digest.update(bounds.x.to_bits().to_be_bytes());
-        digest.update(bounds.y.to_bits().to_be_bytes());
-        digest.update(bounds.width.to_bits().to_be_bytes());
-        digest.update(bounds.height.to_bits().to_be_bytes());
-    }
-    digest.finalize().into()
+    .signature()
 }
 
 fn normalize_role(role: &str) -> String {
@@ -1420,7 +1396,10 @@ fn perform_native_action(element: &AxElement, action: &str) -> Result<(), Driver
     map_action_error(error)
 }
 
-fn supports_native_action(element: &AxElement, expected: &str) -> Result<bool, DriverError> {
+fn supported_action(
+    element: &AxElement,
+    priority: &[&'static str],
+) -> Result<Option<&'static str>, DriverError> {
     let mut actions: CFArrayRef = ptr::null();
     // SAFETY: The retained element remains live and success transfers a
     // create-rule array of retained CFString values through `actions`.
@@ -1434,7 +1413,10 @@ fn supports_native_action(element: &AxElement, expected: &str) -> Result<bool, D
     }
     // SAFETY: A successful create-rule AX copy returned this non-null array.
     let actions = unsafe { CFArray::<CFString>::wrap_under_create_rule(actions) };
-    Ok(actions.iter().any(|action| action.to_string() == expected))
+    Ok(priority
+        .iter()
+        .copied()
+        .find(|expected| actions.iter().any(|action| action.to_string() == *expected)))
 }
 
 fn set_boolean(element: &AxElement, attribute: &str, value: bool) -> Result<(), DriverError> {
@@ -1601,6 +1583,47 @@ mod tests {
         width: 800.0,
         height: 600.0,
     };
+
+    #[test]
+    fn mixed_checkbox_state_is_unavailable() {
+        use super::{CFNumber, TCFType, binary_control_state};
+        for (n, expected) in [(0, Some(false)), (1, Some(true)), (2, None), (-1, None)] {
+            assert_eq!(
+                binary_control_state(&CFNumber::from(n).as_CFType()),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn dispatch_revalidation_notices_manual_control_changes_but_ignores_focus() {
+        let mut node = super::NodeValues {
+            role: "AXCheckBox".into(),
+            name: "Setting".into(),
+            value: None,
+            range_value: None,
+            enabled: true,
+            focused: false,
+            selected: None,
+            checked: Some(false),
+            expanded: None,
+            bounds: Some(EXPECTED),
+            children: vec![],
+        };
+        let original = super::element_signature(&node);
+        node.focused = true;
+        assert_eq!(super::element_signature(&node), original);
+        node.checked = Some(true);
+        assert_ne!(super::element_signature(&node), original);
+        node.checked = None;
+        assert_ne!(super::element_signature(&node), original);
+        node.checked = Some(false);
+        node.selected = Some(false);
+        assert_ne!(super::element_signature(&node), original);
+        node.selected = None;
+        node.expanded = Some(true);
+        assert_ne!(super::element_signature(&node), original);
+    }
 
     #[test]
     fn native_window_identity_accepts_different_provider_titles() {

@@ -25,6 +25,8 @@ Windows rc.5 已在交互式桌面完成核心操作、外部输入中断、主�
 > 中"exact-window-only 观察"相关表述冲突，以本 PRD 为准；技术文档在对应实现
 > 落地的同一变更中同步修改。
 
+[Nexus Assist 与 Nexus CUA：架构与实施](prd/live-desktop-assistance.zh-CN.md)（非规范性）说明执行层之上的可选 Assist 层、与 Nexus 的分工和分阶段交付。聊天面板在 `nexus` 仓库，现有 Runtime 的发布合同不变。
+
 ## 1. 一句话定义
 
 Nexus Computer Use Runtime 是一个模型无关、跨平台、权限受控的桌面执行层。
@@ -1192,7 +1194,7 @@ warm stream + 低分辨率复核"为前提；交给模型的单张图片默认�
 - Runtime + stdio MCP 首次截图前 idle physical footprint 目标 `<= 64 MiB`；
 - Runtime + HTTP MCP 首次连接前 idle physical footprint 目标 `<= 72 MiB`；
 - 单个 4K capture pipeline 的 GPU/CPU buffers 目标 `< 128 MiB`；
-- 默认最多 64 local connections、64 in-flight requests、64 sessions；
+- 常规上限默认为 64 个本地连接、64 个在途请求、64 个会话。另为停止保留两个单请求连接及有界撤销容量，见[运行时合同](specs/runtime-contract-v1.md)。
 - Windows 默认最多 4 个 warm capture pipelines，每个最多保留 2 帧；
 - §2.6 的活动捕获流按显示器复用，同时最多 2 条，每条只保留最新 1 帧，帧率按需
   （无观察请求时降到最低档），session 关闭或空闲 30 秒即停止；指示状态不得因

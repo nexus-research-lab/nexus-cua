@@ -779,7 +779,14 @@ impl WindowsDriver {
             DriverAction::MovePointer { point, duration_ms } => {
                 InputAction::Move { point, duration_ms }
             }
-            DriverAction::TypeText { text } => InputAction::TypeText(text),
+            DriverAction::TypeText { paste: true, .. } => {
+                return Err(DriverError::new(
+                    DriverErrorKind::Unsupported,
+                    "pasted text is not supported by the Windows driver",
+                )
+                .mutation_not_dispatched());
+            }
+            DriverAction::TypeText { text, paste: false } => InputAction::TypeText(text),
             DriverAction::PressKeys { keys } => InputAction::PressKeys(keys),
             DriverAction::Scroll {
                 point,

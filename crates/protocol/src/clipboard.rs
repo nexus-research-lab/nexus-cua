@@ -15,6 +15,8 @@ pub enum ClipboardOperation {
     ReadText,
     /// Replace the clipboard with bounded plain text after a change guard.
     WriteText,
+    /// Deliver `type_text` as one paste and restore every clipboard format.
+    PasteText,
 }
 
 /// Input for one separately authorized clipboard read.
