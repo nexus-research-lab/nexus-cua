@@ -49,10 +49,13 @@ class PackageReleaseTests(unittest.TestCase):
             root = Path(temp)
             runtime = root / "nexuscua"
             runtime.write_bytes(b"test runtime")
+            helper = root / "nexuscua-stage"
+            helper.write_bytes(b"test helper")
             args = argparse.Namespace(
                 version=package_release.workspace_version(), platform="macos",
                 architecture="arm64", target="aarch64-apple-darwin",
                 toolchain="rustc 1.88.0", runtime=str(runtime),
+                stage_helper=str(helper),
                 source_revision="a" * 40, signing_kind="ad-hoc",
                 output_dir=str(root / "dist"),
             )
@@ -62,6 +65,32 @@ class PackageReleaseTests(unittest.TestCase):
             self.assertEqual(command[:2], ["cargo", "tree"])
             self.assertIn("--color", command)
             self.assertEqual(command[command.index("--color") + 1], "never")
+            base = package_release.archive_base(args.version, "macos", "arm64")
+            with tarfile.open(root / "dist" / f"{base}.tar.gz") as archive:
+                self.assertEqual(archive.getmember(f"{base}/nexuscua-stage").mode, 0o755)
+                manifest = json.load(archive.extractfile(f"{base}/manifest.json"))
+            self.assertEqual(
+                manifest["files"]["stage"],
+                {"path": "nexuscua-stage", "sha256": package_release.sha256(helper)},
+            )
+
+    def test_stage_helper_is_required_only_on_macos(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            helper = root / "nexuscua-stage"
+            helper.write_bytes(b"helper")
+            for platform, name, stage_helper in (
+                ("macos", "nexuscua", None), ("windows", "nexuscua.exe", str(helper)),
+            ):
+                (root / name).write_bytes(b"runtime")
+                args = argparse.Namespace(
+                    version=package_release.workspace_version(), platform=platform,
+                    architecture="x86_64", target="t", toolchain="t", runtime=str(root / name),
+                    stage_helper=stage_helper, source_revision="a" * 40,
+                    signing_kind="ad-hoc", output_dir=str(root / "dist"),
+                )
+                with self.assertRaisesRegex(ValueError, "stage-helper"):
+                    package_release.package(args)
 
     def test_licenses_are_copied_or_recorded_without_downloads(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -105,6 +134,7 @@ class PackageReleaseTests(unittest.TestCase):
         self.assertEqual(manifest["release_state"], "published")
         self.assertEqual(manifest["protocol_version"], "nexus.cua.v1")
         self.assertEqual(manifest["files"]["runtime"], {"path": "nexuscua.exe", "sha256": "b" * 64})
+        self.assertNotIn("stage", manifest["files"])
         self.assertFalse(manifest["signing"]["production_signed"])
         prerelease = package_release.build_manifest(**{**_manifest_args(), "version": "0.3.0-rc.1"})
         self.assertEqual(prerelease["release_state"], "prerelease")

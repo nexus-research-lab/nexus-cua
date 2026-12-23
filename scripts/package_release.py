@@ -28,6 +28,7 @@ CONTRACT = "nexus.cua.release.v1"
 PROTOCOL_VERSION = "nexus.cua.v1"
 PACKAGE = "nexus-cua"
 BINARY = "nexuscua"
+STAGE_BINARY = "nexuscua-stage"
 BUILD_COMMAND = "cargo build --release --locked --package nexus-cua --bin nexuscua"
 PLATFORMS = {"macos", "windows"}
 ARCHITECTURES = {"arm64", "x86_64"}
@@ -226,10 +227,11 @@ def build_manifest(
     sbom_sha256: str,
     notices_sha256: str,
     created_at: str,
+    stage_sha256: str | None = None,
 ) -> dict:
     if signing_kind not in SIGNING_KINDS:
         raise ValueError(f"unsupported signing kind: {signing_kind}")
-    return {
+    manifest = {
         "contract": CONTRACT,
         "version": version,
         "protocol_version": PROTOCOL_VERSION,
@@ -246,6 +248,9 @@ def build_manifest(
         },
         "created_at": created_at,
     }
+    if stage_sha256 is not None:
+        manifest["files"]["stage"] = {"path": STAGE_BINARY, "sha256": stage_sha256}
+    return manifest
 
 
 def write_archive(stage: Path, output: Path) -> None:
@@ -270,7 +275,7 @@ def write_archive(stage: Path, output: Path) -> None:
         info.uid = info.gid = 0
         info.uname = info.gname = ""
         info.mtime = epoch
-        if info.isdir() or Path(info.name).name == BINARY:
+        if info.isdir() or Path(info.name).name in (BINARY, STAGE_BINARY):
             info.mode = 0o755
         else:
             info.mode = 0o644
@@ -304,6 +309,12 @@ def package(args: argparse.Namespace) -> int:
     if not runtime.is_file() or runtime.name != runtime_name:
         raise ValueError(f"runtime must be an existing {runtime_name}")
 
+    helper = Path(args.stage_helper) if args.stage_helper else None
+    if (args.platform == "macos") != (helper is not None):
+        raise ValueError("--stage-helper is required on macOS and unsupported elsewhere")
+    if helper is not None and (not helper.is_file() or helper.name != STAGE_BINARY):
+        raise ValueError(f"stage helper must be an existing {STAGE_BINARY}")
+
     output = Path(args.output_dir)
     base = archive_base(args.version, args.platform, args.architecture)
     stage = output / "stage" / base
@@ -322,6 +333,9 @@ def package(args: argparse.Namespace) -> int:
     shutil.copyfile(runtime, stage / runtime_name)
     if args.platform != "windows":
         (stage / runtime_name).chmod(0o755)
+    if helper is not None:
+        shutil.copyfile(helper, stage / STAGE_BINARY)
+        (stage / STAGE_BINARY).chmod(0o755)
     for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "CHANGELOG.md"):
         shutil.copyfile(ROOT / name, stage / name)
     (stage / "sbom.spdx.json").write_text(
@@ -341,6 +355,7 @@ def package(args: argparse.Namespace) -> int:
         sbom_sha256=sha256(stage / "sbom.spdx.json"),
         notices_sha256=sha256(stage / "THIRD_PARTY_NOTICES.md"),
         created_at=created_at,
+        stage_sha256=sha256(stage / STAGE_BINARY) if helper is not None else None,
     )
     (stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     (stage / "README.txt").write_text(
@@ -409,6 +424,7 @@ def parser() -> argparse.ArgumentParser:
     pack.add_argument("--target", required=True)
     pack.add_argument("--toolchain", required=True)
     pack.add_argument("--runtime", required=True)
+    pack.add_argument("--stage-helper", help="built nexuscua-stage; required for macOS")
     pack.add_argument("--source-revision", required=True)
     pack.add_argument("--signing-kind", required=True, choices=sorted(SIGNING_KINDS))
     pack.add_argument("--output-dir", required=True)
