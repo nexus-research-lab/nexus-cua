@@ -315,7 +315,7 @@ func TestOpenSwitchesAppAndRejectsBadBatches(t *testing.T) {
 	d := newDesk()
 	var admitted []string
 	o := begin(t, d, Options{Authorize: func(_ context.Context, a App) error { admitted = append(admitted, a.Name); return nil }})
-	report := do(t, o, Step{Do: "open", Text: "paint"}, Step{Do: "key", Text: "cmd+n"})
+	report := do(t, o, Step{Do: "open", Text: "paint"}, Step{Do: "key", Text: "cmd+n"}, Step{Do: "type", Text: "python"}, Step{Do: "key", Text: "enter"})
 	if report.Outcome != Done || !d.launched || report.Frame.App != "Paint" || strings.Join(admitted, ",") != "Notes,Paint" {
 		t.Fatalf("%+v %v", report, admitted)
 	}
@@ -562,6 +562,11 @@ func TestOpenBringsRunningAppForward(t *testing.T) {
 	}
 	if _, ok := d.actions[0].(cua.FocusWindow); !ok {
 		t.Fatalf("%T", d.actions[0])
+	}
+	// Keyboard work needs no picture and goes on in the same batch.
+	report = do(t, o, Step{Do: "open", Text: "mail"}, Step{Do: "key", Text: "cmd+n"}, Step{Do: "type", Text: "python"})
+	if report.Outcome != Done || report.Completed != 3 || len(d.actions) != 4 {
+		t.Fatalf("%+v %v", report, d.actions)
 	}
 	if report = do(t, o, Step{Do: "open", Text: "host"}); report.Outcome != Failed {
 		t.Fatalf("the host's own app must stay out of reach: %+v", report)

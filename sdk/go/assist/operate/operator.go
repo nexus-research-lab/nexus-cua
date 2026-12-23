@@ -313,7 +313,7 @@ func (o *Operator) step(ctx context.Context, step Step) error {
 	event := Event{Do: step.Do}
 	if step.pointed() {
 		if o.planned == nil {
-			return &stop{Changed, "there is no picture to take coordinates from"}
+			return &stop{Changed, "the app was only just opened, so these coordinates were a guess; this is its first picture. Keys and typing do not need one and can follow open directly"}
 		}
 		x, y = o.planned.screen(*step.X, *step.Y)
 		if step.Do == "drag" {
