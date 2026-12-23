@@ -7,6 +7,7 @@ import (
 	"image/jpeg"
 	_ "image/png"
 	"math"
+	"slices"
 	"strings"
 
 	cua "github.com/nexus-research-lab/nexus-cua/sdk/go"
@@ -17,6 +18,7 @@ const (
 	maxLabel      = 60
 	maxImageBytes = 32 << 20
 	jpegQuality   = 82
+	minShown      = 64
 )
 
 // Control is a named control with its center in image pixels.
@@ -54,7 +56,7 @@ func (f *Frame) Outline() string {
 	if f.Problem != "" {
 		fmt.Fprintf(&b, "No picture: %s\n", f.Problem)
 	} else {
-		fmt.Fprintf(&b, "Image: %dx%d pixels. Black or empty areas belong to other apps.\n", f.Width, f.Height)
+		fmt.Fprintf(&b, "Image: %dx%d pixels, showing this app only. Empty areas belong to other apps.\n", f.Width, f.Height)
 	}
 	if len(f.Running) > 0 {
 		fmt.Fprintf(&b, "Also open: %s\n", strings.Join(f.Running, ", "))
@@ -86,7 +88,9 @@ type view struct {
 	id      cua.ObservationID
 	pixels  image.Image
 	mapping cua.ScreenshotMapping
-	named   []cua.AccessibilityElement
+	// shown is the part of pixels the planner sees and gives coordinates in.
+	shown image.Rectangle
+	named []cua.AccessibilityElement
 }
 
 func decode(data []byte) (image.Image, error) {
@@ -103,12 +107,55 @@ func encode(picture image.Image) ([]byte, error) {
 	return b.Bytes(), err
 }
 
-// screen turns an image pixel into a global desktop position.
+// crop leaves out the empty display around the app, so the planner reads and
+// aims at a larger picture. Menus and dialogs outside the window stay in.
+func (v *view) crop(window *cua.WindowSummary) {
+	full := v.pixels.Bounds()
+	v.shown = full
+	corners := []int{luma(v.pixels, full.Min.X, full.Min.Y), luma(v.pixels, full.Max.X-1, full.Min.Y),
+		luma(v.pixels, full.Min.X, full.Max.Y-1), luma(v.pixels, full.Max.X-1, full.Max.Y-1)}
+	if window == nil || slices.Max(corners)-slices.Min(corners) > 2 {
+		return
+	}
+	b := window.ScreenBounds
+	left, top := v.pixel(b.X, b.Y)
+	right, bottom := v.pixel(b.X+b.Width, b.Y+b.Height)
+	used := image.Rect(left, top, right+1, bottom+1).Intersect(full)
+	for y := full.Min.Y; y < full.Max.Y; y += 4 {
+		for x := full.Min.X; x < full.Max.X; x += 4 {
+			if image.Pt(x, y).In(used) {
+				x = used.Max.X - 1
+				continue
+			}
+			// Window shadows are fainter than this.
+			if shade := luma(v.pixels, x, y) - corners[0]; shade > 90 || shade < -90 {
+				used = used.Union(image.Rect(x, y, x+1, y+1))
+			}
+		}
+	}
+	used = used.Inset(-8).Intersect(full)
+	if used.Dx() >= minShown && used.Dy() >= minShown {
+		v.shown = used
+	}
+}
+
+func (v *view) visible() image.Image {
+	if part, ok := v.pixels.(interface {
+		SubImage(r image.Rectangle) image.Image
+	}); ok {
+		return part.SubImage(v.shown)
+	}
+	return v.pixels
+}
+
+// screen turns a pixel of the shown picture into a global desktop position.
 func (v *view) screen(x, y float64) (float64, float64) {
 	b, p := v.mapping.ScreenBounds, v.mapping.PixelSize
+	x, y = x+float64(v.shown.Min.X), y+float64(v.shown.Min.Y)
 	return b.X + (x+0.5)*b.Width/float64(p.Width), b.Y + (y+0.5)*b.Height/float64(p.Height)
 }
 
+// pixel is a position in the full picture.
 func (v *view) pixel(x, y float64) (int, int) {
 	b, p := v.mapping.ScreenBounds, v.mapping.PixelSize
 	return int((x - b.X) * float64(p.Width) / b.Width), int((y - b.Y) * float64(p.Height) / b.Height)
@@ -200,7 +247,6 @@ func clip(text string, limit int) string {
 }
 
 func (v *view) controls() ([]Control, bool) {
-	width, height := int(v.mapping.PixelSize.Width), int(v.mapping.PixelSize.Height)
 	result := make([]Control, 0, min(len(v.named), maxControls))
 	for _, e := range v.named {
 		name := clip(e.Name, maxLabel)
@@ -208,9 +254,10 @@ func (v *view) controls() ([]Control, bool) {
 			continue
 		}
 		x, y := v.pixel(e.ScreenBounds.X+e.ScreenBounds.Width/2, e.ScreenBounds.Y+e.ScreenBounds.Height/2)
-		if x < 0 || y < 0 || x >= width || y >= height {
+		if !image.Pt(x, y).In(v.shown) {
 			continue
 		}
+		x, y = x-v.shown.Min.X, y-v.shown.Min.Y
 		if len(result) == maxControls {
 			return result, true
 		}

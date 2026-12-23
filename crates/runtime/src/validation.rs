@@ -164,7 +164,7 @@ pub(crate) fn validate_action(
             }
             Ok(())
         }
-        Action::TypeText { text } => validate_text(text.expose()),
+        Action::TypeText { text, .. } => validate_text(text.expose()),
         Action::PressKeys { keys } => {
             if keys.is_empty()
                 || keys.len() > MAX_KEYS

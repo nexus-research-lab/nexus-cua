@@ -198,7 +198,7 @@ impl PolicyActionRule {
             | Action::Drag { duration_ms, .. } => self
                 .max_duration_ms
                 .is_none_or(|maximum| *duration_ms <= maximum),
-            Action::TypeText { text } => self
+            Action::TypeText { text, .. } => self
                 .max_text_bytes
                 .is_none_or(|maximum| text.expose().len() <= maximum),
             Action::SetValue { value, .. } => self
@@ -559,6 +559,7 @@ mod tests {
             stack
                 .authorize(&action_command(Action::TypeText {
                     text: SensitiveText::new("blocked by narrower user layer"),
+                    paste: false,
                 }))
                 .is_err()
         );
@@ -588,12 +589,14 @@ mod tests {
             stack
                 .authorize(&action_command(Action::TypeText {
                     text: SensitiveText::new("1234"),
+                    paste: false,
                 }))
                 .is_ok()
         );
         let error = stack
             .authorize(&action_command(Action::TypeText {
                 text: SensitiveText::new("do-not-log-this-secret"),
+                paste: false,
             }))
             .unwrap_err();
         assert_eq!(error.code, ErrorCode::CapabilityDenied);

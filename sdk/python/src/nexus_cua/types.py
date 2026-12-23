@@ -52,6 +52,7 @@ class ApplicationLifecycleOperation(ClosedString):
 class ClipboardOperation(ClosedString):
     READ_TEXT = "read_text"
     WRITE_TEXT = "write_text"
+    PASTE_TEXT = "paste_text"
 
 
 class DeliveryPreference(ClosedString):
@@ -1284,9 +1285,13 @@ class MovePointer(Action):
 @dataclass(frozen=True)
 class TypeText(Action):
     text: SensitiveText
+    paste: bool = False
 
     def to_wire(self) -> dict[str, Any]:
-        return {"kind": "type_text", "text": self.text._wire_value()}
+        wire: dict[str, Any] = {"kind": "type_text", "text": self.text._wire_value()}
+        if self.paste:
+            wire["paste"] = True
+        return wire
 
 
 @dataclass(frozen=True)

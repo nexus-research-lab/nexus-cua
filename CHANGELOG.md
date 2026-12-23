@@ -16,7 +16,14 @@ file.
 - Add `sdk/go/assist/operate`, a model-neutral loop for live desktop help. A
   host submits a few steps against the latest picture. The operator checks each
   target, stops when the screen changes, waits while the user is working, and
-  asks the host before steps that look like sending, paying or deleting.
+  asks the host before steps that look like sending, paying or deleting. Its
+  pictures are cropped to the app, including open menus and dialogs.
+- Add `paste: true` to `type_text` on macOS. The text arrives in one piece, so
+  input methods, completion and automatic indentation cannot change it. The
+  clipboard is then put back in every format, including pictures and files.
+- `press_keys` can tap one modifier alone on macOS, such as
+  `["shift","shift"]` for a double Shift. An unsupported key now reports
+  `not_dispatched` instead of `indeterminate`.
 
 - Add bounded event-driven sampling and verified window image region
   updates to the Go live SDK. The macOS chart lab now withdraws guidance

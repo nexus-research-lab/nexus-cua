@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ const (
 	maxSteps    = 20
 	maxChords   = 40
 	maxWait     = 5 * time.Second
+	maxTyped    = 20
 	scrollNotch = 120
 )
 
@@ -33,6 +35,8 @@ type Step struct {
 	// Risk is the planner's own statement that the step sends, pays or deletes.
 	// Leaving it out never lowers the operator's own check.
 	Risk string `json:"risk,omitempty"`
+
+	paste bool
 }
 
 func (s Step) pointed() bool {
@@ -138,6 +142,12 @@ func chords(text string) ([][]string, error) {
 			}
 			keys = append(keys, "+")
 		}
+		// "shift shift" is one double tap, too quick for two separate steps.
+		if last := len(result) - 1; last >= 0 && len(keys) == 1 && lone(keys[0]) && result[last][0] == keys[0] &&
+			!slices.ContainsFunc(result[last], func(key string) bool { return key != keys[0] }) {
+			result[last] = append(result[last], keys[0])
+			continue
+		}
 		for _, key := range keys {
 			if key == "" {
 				return nil, fmt.Errorf("key combination %q is not readable", field)
@@ -148,9 +158,20 @@ func chords(text string) ([][]string, error) {
 	return result, nil
 }
 
-// pasted reports text an editor would mangle when typed: completion, automatic
-// indentation and closing tags all react to single keystrokes.
-func (s Step) pasted() bool { return s.Do == "type" && strings.ContainsAny(s.Text, "\n\t") }
+func lone(key string) bool {
+	switch key {
+	case "shift", "ctrl", "control", "alt", "option", "opt", "cmd", "command", "meta", "mod":
+		return true
+	}
+	return false
+}
+
+// pasted reports text an app could mangle when typed: input methods,
+// completion, automatic indentation and closing brackets all react to single
+// keystrokes. Short text is typed, because search fields react to it as well.
+func (s Step) pasted() bool {
+	return s.Do == "type" && (strings.ContainsAny(s.Text, "\n\t") || utf8.RuneCountInString(s.Text) > maxTyped)
+}
 
 // actions expands one step. A key step can hold several chords.
 func (s Step) actions(at, to cua.NormalizedPoint) ([]cua.Action, error) {
@@ -172,7 +193,7 @@ func (s Step) actions(at, to cua.NormalizedPoint) ([]cua.Action, error) {
 		x, y, err := s.scroll()
 		return []cua.Action{cua.Scroll{Point: at, DeltaX: x, DeltaY: y}}, err
 	case "type":
-		return []cua.Action{cua.TypeText{Text: cua.NewSensitiveText(s.Text)}}, nil
+		return []cua.Action{cua.TypeText{Text: cua.NewSensitiveText(s.Text), Paste: s.paste}}, nil
 	case "key":
 		parsed, err := chords(s.Text)
 		if err != nil {

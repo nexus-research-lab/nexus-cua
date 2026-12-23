@@ -510,6 +510,8 @@ pub enum DriverAction {
     TypeText {
         /// Sensitive text delivered only to the native driver.
         text: SensitiveText,
+        /// Deliver through a borrowed and restored clipboard.
+        paste: bool,
     },
     /// Press one normalized key chord.
     PressKeys {

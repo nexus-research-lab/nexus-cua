@@ -180,6 +180,11 @@ pub enum Action {
     TypeText {
         /// Sensitive text that must not enter logs.
         text: SensitiveText,
+        /// Deliver the text as one paste. The clipboard is borrowed and every
+        /// readable native format is put back. Requires the `paste_text`
+        /// clipboard capability and clipboard read and write authority.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        paste: bool,
     },
     /// Presses a normalized keyboard chord such as `meta+a`.
     PressKeys {

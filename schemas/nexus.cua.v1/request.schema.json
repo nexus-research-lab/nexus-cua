@@ -376,6 +376,10 @@
               "type": "string",
               "const": "type_text"
             },
+            "paste": {
+              "description": "Deliver the text as one paste. The clipboard is borrowed and every\nreadable native format is put back. Requires the `paste_text`\nclipboard capability and clipboard read and write authority.",
+              "type": "boolean"
+            },
             "text": {
               "description": "Sensitive text that must not enter logs.",
               "$ref": "#/$defs/SensitiveText"

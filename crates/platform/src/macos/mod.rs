@@ -34,7 +34,7 @@ use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
 use objc2_core_graphics::CGPreflightPostEventAccess;
 
 use capture::{CaptureActor, NativeWindow};
-use clipboard::ClipboardActor;
+use clipboard::{ClipboardActor, PASTE_READ_WINDOW};
 use input::{InputAction, InputActor};
 use semantic::{SemanticAction, SemanticActor};
 use tokio::sync::Semaphore;
@@ -320,7 +320,11 @@ impl DesktopDriver for MacosDriver {
                 InputRoute::Foreground,
             ],
             application_lifecycle: vec![ApplicationLifecycleOperation::Launch],
-            clipboard: vec![ClipboardOperation::ReadText, ClipboardOperation::WriteText],
+            clipboard: vec![
+                ClipboardOperation::ReadText,
+                ClipboardOperation::WriteText,
+                ClipboardOperation::PasteText,
+            ],
             actions: vec![
                 ActionKind::FocusWindow,
                 ActionKind::SetWindowBounds,
@@ -1139,7 +1143,23 @@ impl MacosDriver {
             DriverAction::MovePointer { point, duration_ms } => {
                 InputAction::Move { point, duration_ms }
             }
-            DriverAction::TypeText { text } => InputAction::TypeText(text),
+            DriverAction::TypeText { text, paste: true } => {
+                self.clipboard.lend(text).await?;
+                let result = self
+                    .input
+                    .perform(
+                        window.pid,
+                        InputAction::PressKeys(vec!["command".to_owned(), "v".to_owned()]),
+                    )
+                    .await;
+                self.clipboard.give_back_after(if result.is_ok() {
+                    PASTE_READ_WINDOW
+                } else {
+                    std::time::Duration::ZERO
+                });
+                return result;
+            }
+            DriverAction::TypeText { text, paste: false } => InputAction::TypeText(text),
             DriverAction::PressKeys { keys } => InputAction::PressKeys(keys),
             DriverAction::Scroll {
                 point,

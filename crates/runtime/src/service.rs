@@ -1881,6 +1881,13 @@ fn validate_action_authority(
             Some("request_foreground_authorization"),
         ));
     }
+    if matches!(
+        action,
+        nexus_cua_protocol::Action::TypeText { paste: true, .. }
+    ) && !(session.manifest.allow_clipboard_read && session.manifest.allow_clipboard_write)
+    {
+        return Err(capability_denied());
+    }
     Ok(())
 }
 

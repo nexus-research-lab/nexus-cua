@@ -635,6 +635,11 @@
           "description": "Replace the clipboard with bounded plain text after a change guard.",
           "type": "string",
           "const": "write_text"
+        },
+        {
+          "description": "Deliver `type_text` as one paste and restore every clipboard format.",
+          "type": "string",
+          "const": "paste_text"
         }
       ]
     },

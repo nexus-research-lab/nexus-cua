@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -22,7 +23,11 @@ const (
 	stillInterval   = 700 * time.Millisecond
 	// settle covers the system's own window animation after a switch.
 	settle = 400 * time.Millisecond
+	// Menus and dialogs often appear a moment after the step that opens them.
+	calmLimit = 2 * time.Second
 )
+
+var calmInterval = 250 * time.Millisecond
 
 // Client is the runtime surface the operator uses.
 type Client interface {
@@ -204,7 +209,7 @@ func (o *Operator) Do(ctx context.Context, steps []Step) (Report, error) {
 	}
 	width, height := 0, 0
 	if o.planned != nil {
-		width, height = int(o.planned.mapping.PixelSize.Width), int(o.planned.mapping.PixelSize.Height)
+		width, height = o.planned.shown.Dx(), o.planned.shown.Dy()
 	}
 	// Reject the whole batch before anything happens.
 	for i, step := range steps {
@@ -234,10 +239,31 @@ func (o *Operator) Do(ctx context.Context, steps []Step) (Report, error) {
 		}
 		break
 	}
+	if report.Completed > 0 && !o.yielded {
+		o.calm(ctx)
+	}
 	// Follow a switch the steps caused, never one the user made.
 	frame, err := o.look(ctx, !o.yielded)
 	report.Frame = frame
 	return report, err
+}
+
+// calm waits until the picture has stopped changing, so the planner needs no
+// waits of its own. An animation or a video only costs calmLimit.
+func (o *Operator) calm(ctx context.Context) {
+	deadline := time.Now().Add(calmLimit)
+	last := o.latest
+	for still := 0; still < 2 && time.Now().Before(deadline); {
+		if sleep(ctx, calmInterval) != nil || o.redirected(ctx) != nil || o.observe(ctx, cua.AccessibilityDisabled) != nil {
+			return
+		}
+		if sameScene(last, o.latest) {
+			still++
+		} else {
+			still = 0
+		}
+		last = o.latest
+	}
 }
 
 func (o *Operator) redirected(ctx context.Context) error {
@@ -308,7 +334,15 @@ func (o *Operator) step(ctx context.Context, step Step) error {
 		}
 	}
 	o.present(ctx, event)
-	if step.pasted() {
+	if step.pasted() && o.lends(cua.ClipboardPasteText) {
+		step.paste = true
+		_, err := o.dispatch(ctx, step, 0, x, y, toX, toY)
+		if err == nil || code(err) != cua.ErrorUnsupported || uncertain(err) {
+			return err
+		}
+		// Only a clipboard that cannot be put back leads here.
+		step.paste = false
+	} else if step.pasted() {
 		restore, err := o.clipboard(ctx, step.Text)
 		if err != nil {
 			return err
@@ -376,12 +410,11 @@ func (o *Operator) clipboard(ctx context.Context, text string) (func(), error) {
 }
 
 func (o *Operator) pastes() bool {
-	var read, write bool
-	for _, operation := range o.caps.Clipboard {
-		read = read || operation == cua.ClipboardReadText
-		write = write || operation == cua.ClipboardWriteText
-	}
-	return read && write
+	return o.lends(cua.ClipboardReadText) && o.lends(cua.ClipboardWriteText)
+}
+
+func (o *Operator) lends(operation cua.ClipboardOperation) bool {
+	return slices.Contains(o.caps.Clipboard, operation)
 }
 
 // unchanged checks that the planned place still looks the same. A control that
@@ -486,6 +519,9 @@ func (o *Operator) dispatch(ctx context.Context, step Step, index int, x, y, toX
 			}
 		case cua.ErrorSessionUnavailable, cua.ErrorReferenceNotFound, cua.ErrorTargetUnavailable:
 			if refresh++; refresh > 1 {
+				if step.pointed() && code(err) == cua.ErrorTargetUnavailable {
+					return 0, &stop{Failed, "something floating above the app covers this spot, although the picture does not show it; use the keyboard or another control"}
+				}
 				return 0, err
 			}
 			if code(err) == cua.ErrorSessionUnavailable {
@@ -908,6 +944,7 @@ func (o *Operator) accept(value cua.WindowObservation) error {
 		return errors.New("operate: picture and mapping disagree")
 	}
 	o.latest = &view{id: value.ObservationID, pixels: pixels, mapping: mapping, named: value.Elements}
+	o.latest.crop(o.window)
 	return nil
 }
 
@@ -954,11 +991,11 @@ func (o *Operator) look(ctx context.Context, follow bool) (*Frame, error) {
 		return frame, nil
 	}
 	o.planned = o.latest
-	if frame.Image, err = encode(o.latest.pixels); err != nil {
+	if frame.Image, err = encode(o.latest.visible()); err != nil {
 		return nil, err
 	}
 	frame.MIME = "image/jpeg"
-	frame.Width, frame.Height = int(o.latest.mapping.PixelSize.Width), int(o.latest.mapping.PixelSize.Height)
+	frame.Width, frame.Height = o.latest.shown.Dx(), o.latest.shown.Dy()
 	frame.Window = clip(o.window.Title, 120)
 	frame.Controls, frame.Partial = o.latest.controls()
 	return frame, nil

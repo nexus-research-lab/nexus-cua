@@ -41,7 +41,7 @@ func (value *ApplicationLifecycleOperation) UnmarshalJSON(data []byte) error {
 }
 
 func (value *ClipboardOperation) UnmarshalJSON(data []byte) error {
-	parsed, err := decodeClosedEnum(data, "clipboard operation", []string{"read_text", "write_text"})
+	parsed, err := decodeClosedEnum(data, "clipboard operation", []string{"read_text", "write_text", "paste_text"})
 	*value = ClipboardOperation(parsed)
 	return err
 }

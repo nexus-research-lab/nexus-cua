@@ -117,6 +117,18 @@ longer matches. Success returns a fresh ref and coherent native read-back
 evidence. The protocol supports plain text only; clipboard content is sensitive
 and must never be logged or persisted.
 
+A driver that also advertises `paste_text` accepts `paste: true` on
+`type_text`. It delivers the text as one paste, which avoids input methods,
+completion and automatic indentation, and then puts back every readable native
+format, including pictures and files. Newer clipboard content is never
+overwritten. The action needs clipboard read and write authority. Content that
+cannot be read back, and therefore not preserved, fails with
+`unsupported/not_dispatched`; nothing was replaced. macOS implements this.
+
+`press_keys` with one modifier alone taps it. On macOS, repeating it, such as
+`["shift","shift"]`, is a double tap. An unsupported chord is always
+`not_dispatched`.
+
 `set_window_bounds` changes logical top-left screen geometry and
 `set_window_minimized` minimizes or restores the exact guarded window. Both
 require their own action-kind grants, are observation-bound, invalidate prior

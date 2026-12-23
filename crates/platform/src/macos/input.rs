@@ -18,6 +18,7 @@ use zeroize::Zeroizing;
 
 const COMMAND_CAPACITY: usize = 32;
 const FRAME_INTERVAL: Duration = Duration::from_millis(16);
+const MODIFIER_TAP_INTERVAL: Duration = Duration::from_millis(90);
 
 unsafe extern "C" {
     fn CGEventSourceSetLocalEventsSuppressionInterval(source: *mut std::ffi::c_void, seconds: f64);
@@ -407,7 +408,10 @@ impl InputState {
             }
         }
         if primary.is_empty() {
-            return Err(unsupported_key("modifier-only chord"));
+            let [(keycode, flag)] = modifiers[..] else {
+                return Err(unsupported_key("several modifiers without a key"));
+            };
+            return self.tap_modifier(pid, keycode, flag, keys.len());
         }
 
         let mut events = Vec::with_capacity(modifiers.len() * 2 + primary.len() * 2);
@@ -433,6 +437,31 @@ impl InputState {
             ));
         }
         self.dispatch_chord(pid, &events)
+    }
+
+    /// Taps one modifier alone, such as the double Shift that opens a search.
+    fn tap_modifier(
+        &self,
+        pid: i32,
+        keycode: u16,
+        flag: CGEventFlags,
+        taps: usize,
+    ) -> Result<(), DriverError> {
+        let events = [
+            (self.keyboard_event(keycode, true, flag)?, keycode, true),
+            (
+                self.keyboard_event(keycode, false, CGEventFlags::empty())?,
+                keycode,
+                false,
+            ),
+        ];
+        for tap in 0..taps {
+            if tap > 0 {
+                thread::sleep(MODIFIER_TAP_INTERVAL);
+            }
+            self.dispatch_chord(pid, &events)?;
+        }
+        Ok(())
     }
 
     fn dispatch_chord(&self, pid: i32, events: &[(CGEvent, u16, bool)]) -> Result<(), DriverError> {
@@ -605,6 +634,8 @@ fn unsupported_key(key: &str) -> DriverError {
         DriverErrorKind::Unsupported,
         format!("unsupported normalized key: {key}"),
     )
+    // Keys are resolved before the first event is posted.
+    .mutation_not_dispatched()
 }
 
 fn input_failure(message: &str) -> DriverError {

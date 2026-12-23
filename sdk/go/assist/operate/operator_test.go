@@ -8,12 +8,15 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
+	"math"
 	"strings"
 	"testing"
 	"time"
 
 	cua "github.com/nexus-research-lab/nexus-cua/sdk/go"
 )
+
+func init() { calmInterval = time.Millisecond }
 
 // desk is a fake runtime with one 400x200 picture over a 200x100 point display.
 type desk struct {
@@ -30,6 +33,9 @@ type desk struct {
 	launched bool
 	clip     string
 	noText   bool
+	pastes   bool
+	late     func()
+	bounds   cua.ScreenRect
 }
 
 func (d *desk) picture() []byte {
@@ -44,7 +50,11 @@ func (d *desk) picture() []byte {
 }
 
 func (d *desk) GetCapabilities(context.Context, time.Duration) (cua.DriverCapabilities, error) {
-	return cua.DriverCapabilities{Actions: []cua.ActionKind{cua.ActionClickPoint, cua.ActionTypeText, cua.ActionPressKeys, cua.ActionTerminateApplication}, Clipboard: []cua.ClipboardOperation{cua.ClipboardReadText, cua.ClipboardWriteText}}, nil
+	clipboard := []cua.ClipboardOperation{cua.ClipboardReadText, cua.ClipboardWriteText}
+	if d.pastes {
+		clipboard = append(clipboard, cua.ClipboardPasteText)
+	}
+	return cua.DriverCapabilities{Actions: []cua.ActionKind{cua.ActionClickPoint, cua.ActionTypeText, cua.ActionPressKeys, cua.ActionTerminateApplication}, Clipboard: clipboard}, nil
 }
 func (d *desk) DiscoverApplications(context.Context, time.Duration) (cua.DiscoverApplicationsOutput, error) {
 	return cua.DiscoverApplicationsOutput{Applications: d.apps}, nil
@@ -75,7 +85,7 @@ func (d *desk) CloseSession(context.Context, cua.SessionID, time.Duration) error
 }
 func (d *desk) ListWindows(context.Context, cua.SessionID, *cua.AppRef, time.Duration) ([]cua.WindowSummary, error) {
 	return []cua.WindowSummary{{WindowRef: "back", Visible: true, ScreenBounds: cua.ScreenRect{Width: 900, Height: 900}},
-		{WindowRef: "w", Title: "doc", Visible: true, Foreground: true, ScreenBounds: cua.ScreenRect{Width: 10, Height: 10}}}, nil
+		{WindowRef: "w", Title: "doc", Visible: true, Foreground: true, ScreenBounds: d.bounds}}, nil
 }
 func (d *desk) observation() cua.WindowObservation {
 	return cua.WindowObservation{ObservationID: "o", WindowRef: "w", Elements: d.elements, Screenshot: &cua.ScreenshotArtifact{Mapping: cua.ScreenshotMapping{
@@ -92,6 +102,9 @@ func (d *desk) ObserveApplicationScene(_ context.Context, in cua.ObserveWindowIn
 		panic("wrong window")
 	}
 	d.looks++
+	if d.late != nil {
+		d.late()
+	}
 	return d.observation(), nil
 }
 func (d *desk) PerformAction(_ context.Context, in cua.PerformActionInput, _ time.Duration) (cua.ActionOutput, *cua.ActionRequest, error) {
@@ -122,7 +135,7 @@ func (d *desk) WriteClipboard(_ context.Context, in cua.ClipboardWriteInput, _ t
 }
 
 func newDesk() *desk {
-	return &desk{shade: map[image.Point]uint8{{100, 100}: 200, {300, 100}: 200},
+	return &desk{bounds: cua.ScreenRect{X: 1000, Width: 200, Height: 100}, shade: map[image.Point]uint8{{100, 100}: 200, {300, 100}: 200},
 		apps: []cua.DiscoveredApplication{{Name: "Notes", ApplicationID: "notes", Foreground: true, DiscoveryRef: "n"}}}
 }
 
@@ -165,12 +178,14 @@ func TestBatchRunsWithoutLookingAgain(t *testing.T) {
 	d := newDesk()
 	o := begin(t, d, Options{})
 	d.looks = 0
+	between := 0
+	d.after = func(int) { between = d.looks }
 	report := do(t, o, at("click", 100, 100), Step{Do: "type", Text: "hi"}, Step{Do: "key", Text: "down down cmd+s"})
 	if report.Outcome != Done || report.Completed != 3 || len(d.actions) != 5 {
 		t.Fatalf("%+v %v", report, d.actions)
 	}
-	if d.looks != 1 { // only the frame returned at the end
-		t.Fatalf("looked %d times", d.looks)
+	if between != 0 { // looks belong after the last step
+		t.Fatalf("looked %d times between steps", between)
 	}
 	click := d.actions[0].(cua.ClickPoint)
 	if click.Point.X < 250 || click.Point.X > 252 || click.Point.Y < 501 || click.Point.Y > 503 {
@@ -331,6 +346,11 @@ func TestLabelsAndChords(t *testing.T) {
 	if err != nil || len(got) != 3 || strings.Join(got[0], " ") != "cmd +" || len(got[1]) != 3 {
 		t.Fatal(got, err)
 	}
+	// A double tap is one chord. Repeated ordinary keys stay separate.
+	got, err = chords("shift shift down down shift")
+	if err != nil || len(got) != 4 || strings.Join(got[0], " ") != "shift shift" || len(got[3]) != 1 {
+		t.Fatal(got, err)
+	}
 }
 
 func TestMultilineTextIsPastedAndClipboardReturned(t *testing.T) {
@@ -347,6 +367,71 @@ func TestMultilineTextIsPastedAndClipboardReturned(t *testing.T) {
 	do(t, o, Step{Do: "type", Text: "a\nb"})
 	if _, ok := d.actions[1].(cua.TypeText); !ok || d.clip != "mine" {
 		t.Fatalf("%v", d.actions[1])
+	}
+}
+
+func TestTextIsPastedByTheRuntimeWhateverWasCopied(t *testing.T) {
+	d := newDesk()
+	d.pastes, d.noText = true, true
+	o := begin(t, d, Options{})
+	do(t, o, Step{Do: "type", Text: "a\nb"}, Step{Do: "type", Text: "one line that is long enough"}, Step{Do: "type", Text: "python"})
+	for i, paste := range []bool{true, true, false} {
+		if typed, ok := d.actions[i].(cua.TypeText); !ok || typed.Paste != paste {
+			t.Fatalf("%d %+v", i, d.actions[i])
+		}
+	}
+	// Content that cannot be preserved is not replaced. The text still arrives.
+	d.fail = func(call int) error {
+		if call == 4 {
+			return public(cua.ErrorUnsupported, cua.MutationNotDispatched)
+		}
+		return nil
+	}
+	report := do(t, o, Step{Do: "type", Text: "c\nd"})
+	if typed, ok := d.actions[len(d.actions)-1].(cua.TypeText); report.Outcome != Done || !ok || typed.Paste || d.clip != "" {
+		t.Fatalf("%+v %+v", report, d.actions)
+	}
+}
+
+func TestPictureIsCroppedToTheApp(t *testing.T) {
+	d := newDesk()
+	// The window covers image pixels 40..360 x 40..160. Its menu ends at 380,180.
+	d.bounds = cua.ScreenRect{X: 1020, Y: 20, Width: 160, Height: 60}
+	d.shade = map[image.Point]uint8{{200, 100}: 200, {340, 160}: 220}
+	d.elements = []cua.AccessibilityElement{{Role: "button", Name: "Run", Enabled: true, ScreenBounds: &cua.ScreenRect{X: 1095, Y: 45, Width: 10, Height: 10}}}
+	o, err := New(d, Options{Authorize: func(context.Context, App) error { return nil },
+		ReadImage: func(cua.ScreenshotArtifact) ([]byte, error) { return d.picture(), nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame, err := o.Look(context.Background())
+	if err != nil || frame.Width >= 370 || frame.Width < 340 || frame.Height >= 170 || len(frame.Controls) != 1 {
+		t.Fatalf("%+v %v", frame, err)
+	}
+	// Coordinates read from the smaller picture reach the same place on screen.
+	run := frame.Controls[0]
+	do(t, o, at("click", float64(run.X), float64(run.Y)))
+	click := d.actions[0].(cua.ClickPoint)
+	if math.Abs(click.Point.X-500) > 3 || math.Abs(click.Point.Y-500) > 6 {
+		t.Fatalf("%+v from %+v", click.Point, run)
+	}
+}
+
+func TestResultWaitsForAMenuThatOpensLate(t *testing.T) {
+	d := newDesk()
+	o := begin(t, d, Options{})
+	d.after = func(int) {
+		seen := d.looks
+		d.late = func() {
+			if d.looks == seen+2 {
+				d.shade[image.Pt(200, 100)] = 255
+			}
+		}
+	}
+	report := do(t, o, Step{Do: "key", Text: "enter"})
+	shown, err := decode(report.Frame.Image)
+	if err != nil || luma(shown, 200, 100) < 200 {
+		t.Fatal("the picture was taken before the menu opened")
 	}
 }
 

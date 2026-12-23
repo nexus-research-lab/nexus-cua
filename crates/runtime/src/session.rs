@@ -346,7 +346,10 @@ pub(crate) fn resolve_action(
             point: resolve_screenshot_point(*point, observation)?,
             duration_ms: *duration_ms,
         },
-        Action::TypeText { text } => DriverAction::TypeText { text: text.clone() },
+        Action::TypeText { text, paste } => DriverAction::TypeText {
+            text: text.clone(),
+            paste: *paste,
+        },
         Action::PressKeys { keys } => DriverAction::PressKeys { keys: keys.clone() },
         Action::Scroll {
             point,
