@@ -80,7 +80,7 @@ jobs:
       fail-fast: false
       matrix:
         architecture: ${{ fromJSON(inputs.intel_only && '["x86_64"]' || '["arm64", "x86_64"]') }}
-    runs-on: ${{ matrix.architecture == 'arm64' && 'macos-14' || 'macos-15-intel' }}
+    runs-on: ${{ matrix.architecture == 'arm64' && 'macos-15' || 'macos-15-intel' }}
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       REVISION: ${{ needs.prepare.outputs.revision }}
@@ -101,6 +101,8 @@ jobs:
           cargo "+$RUST_TOOLCHAIN" test --workspace --locked
       - name: Build runtime
         run: cargo "+$RUST_TOOLCHAIN" build --release --locked --package nexus-cua --bin nexuscua --target "$TARGET"
+      - name: Build stage helper
+        run: assist/stage/build.sh "target/$TARGET/release/nexuscua-stage" "$ARCHITECTURE"
       - name: Detect signing credentials
         id: signing
         shell: bash
@@ -151,23 +153,26 @@ jobs:
           security list-keychains -d user -s "$keychain"
           rm -f "$certificate"
           echo "SIGNING_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
-      - name: Sign runtime
+      - name: Sign runtime and stage helper
         shell: bash
         env:
           SIGNING_KIND: ${{ steps.signing.outputs.kind }}
           MACOS_DEVELOPER_ID_APPLICATION: ${{ vars.MACOS_DEVELOPER_ID_APPLICATION || secrets.MACOS_DEVELOPER_ID_APPLICATION }}
         run: |
           set -euo pipefail
-          runtime="target/$TARGET/release/nexuscua"
-          if [[ "$SIGNING_KIND" == "developer-id-notarized" ]]; then
-            codesign --force --options runtime --timestamp \
-              --identifier io.nexus.cua.runtime \
-              --sign "$MACOS_DEVELOPER_ID_APPLICATION" "$runtime"
-          else
-            codesign --force --identifier io.nexus.cua.runtime --sign - "$runtime"
-          fi
-          codesign --verify --strict --verbose=2 "$runtime"
-      - name: Notarize runtime
+          release="target/$TARGET/release"
+          sign() {
+            if [[ "$SIGNING_KIND" == "developer-id-notarized" ]]; then
+              codesign --force --options runtime --timestamp \
+                --identifier "$2" --sign "$MACOS_DEVELOPER_ID_APPLICATION" "$1"
+            else
+              codesign --force --identifier "$2" --sign - "$1"
+            fi
+            codesign --verify --strict --verbose=2 "$1"
+          }
+          sign "$release/nexuscua" io.nexus.cua.runtime
+          sign "$release/nexuscua-stage" nexus.assist.stage
+      - name: Notarize runtime and stage helper
         if: steps.signing.outputs.kind == 'developer-id-notarized'
         shell: bash
         env:
@@ -177,7 +182,10 @@ jobs:
         run: |
           set -euo pipefail
           submission="$RUNNER_TEMP/nexus-cua-notary-submission.zip"
-          ditto -c -k --keepParent "target/$TARGET/release/nexuscua" "$submission"
+          payload="$RUNNER_TEMP/nexus-cua-notary"
+          mkdir -p "$payload"
+          cp "target/$TARGET/release/nexuscua" "target/$TARGET/release/nexuscua-stage" "$payload/"
+          ditto -c -k --keepParent "$payload" "$submission"
           xcrun notarytool submit "$submission" \
             --apple-id "$APPLE_NOTARY_APPLE_ID" \
             --team-id "$APPLE_NOTARY_TEAM_ID" \
@@ -206,6 +214,7 @@ jobs:
             --version "$VERSION" --platform macos --architecture "$ARCHITECTURE" \
             --target "$TARGET" --toolchain "$(rustc "+$RUST_TOOLCHAIN" --version)" \
             --runtime "target/$TARGET/release/nexuscua" \
+            --stage-helper "target/$TARGET/release/nexuscua-stage" \
             --source-revision "$REVISION" --signing-kind "$SIGNING_KIND" \
             --output-dir dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

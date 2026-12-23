@@ -11,7 +11,7 @@ permissions:
 jobs:
   macos:
     name: Verify Developer ID and notary credentials
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 15
     env:
       MACOS_DEVELOPER_ID_APPLICATION: ${{ vars.MACOS_DEVELOPER_ID_APPLICATION || secrets.MACOS_DEVELOPER_ID_APPLICATION }}

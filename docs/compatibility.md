@@ -1,6 +1,6 @@
 # Protocol Compatibility Policy
 
-Status: normative for the `0.2.0` release.
+Status: normative for the `0.3.0` release.
 
 Package and wire compatibility are independent. Hosts pin the package version
 they install and negotiate the exact `protocol_version` they speak. The current
@@ -35,6 +35,9 @@ can recover the same target grant. It does not weaken post-dispatch uncertainty.
 `v0.2.0` keeps the `nexus.cua.v1` wire contract of the release candidates.
 Hosts pin the runtime version, the matching `sdk/go/v0.2.0` (or other SDK)
 version, and the published archive digests.
+`v0.3.0` keeps the `nexus.cua.v1` identifier and adds the optional
+`paste` field to `type_text`. A `v0.2.0` runtime rejects a request that sets it,
+because decoding is closed. Pin the runtime and SDK from the same release.
 
 ## Generated schemas
 

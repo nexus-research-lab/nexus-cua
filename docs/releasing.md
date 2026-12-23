@@ -13,8 +13,8 @@ Releases are published by [`publish.yml`](../.github/workflows/publish.yml) when
 3. Commit to `main`, then push the tag:
 
    ```bash
-   git tag v0.2.0
-   git push origin v0.2.0
+   git tag v0.3.0
+   git push origin v0.3.0
    ```
 
 The workflow rejects a tag that does not match the workspace version or is not
@@ -55,7 +55,8 @@ For each platform the release contains `nexuscua-<version>-<platform>-<arch>`
 as `.tar.gz` (macOS) or `.zip` (Windows), its `.sha256`, and standalone copies of
 `manifest.json`, `sbom.spdx.json` and `THIRD_PARTY_NOTICES.md`. A combined
 `SHA256SUMS` covers every asset. Archives contain the runtime, the
-`nexus.cua.release.v1` manifest, an SPDX SBOM of the shipped Cargo dependency
+`nexus.cua.release.v1` manifest, on macOS the signed `nexuscua-stage` pointer
+helper, an SPDX SBOM of the shipped Cargo dependency
 closure, and a `licenses/` directory copied from local crate sources. Packaging
 downloads nothing.
 

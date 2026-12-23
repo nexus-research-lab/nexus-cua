@@ -13,7 +13,7 @@ Observe windows. Act within granted permissions. Verify what changed.
 [![CI](https://github.com/nexus-research-lab/nexus-cua/actions/workflows/ci.yml/badge.svg)](https://github.com/nexus-research-lab/nexus-cua/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-6559F3.svg)](LICENSE)
 [![macOS release](https://img.shields.io/badge/macOS-Apple%20Silicon%20%2B%20Intel-197A95.svg)](https://github.com/nexus-research-lab/nexus-cua/releases)
-[![Windows release](https://img.shields.io/badge/Windows-x64-197A95.svg)](https://github.com/nexus-research-lab/nexus-cua/releases/tag/v0.2.0)
+[![Windows release](https://img.shields.io/badge/Windows-x64-197A95.svg)](https://github.com/nexus-research-lab/nexus-cua/releases/tag/v0.3.0)
 
 [Quick start](#quick-start) · [Integrations](#integrations) · [Documentation](#documentation) · [Releases](https://github.com/nexus-research-lab/nexus-cua/releases)
 
@@ -32,7 +32,7 @@ Your agent supplies the model and reasoning loop; its host grants authority;
 Nexus CUA checks and executes desktop operations. No model provider is built in.
 
 > **Early release.** The current release is
-> [v0.2.0 for macOS Apple Silicon/Intel and Windows x64](https://github.com/nexus-research-lab/nexus-cua/releases/tag/v0.2.0).
+> [v0.3.0 for macOS Apple Silicon/Intel and Windows x64](https://github.com/nexus-research-lab/nexus-cua/releases/tag/v0.3.0).
 > See [platform status](#platform-status) for open validation work
 > before choosing a deployment target.
 
@@ -58,18 +58,18 @@ Nexus CUA checks and executes desktop operations. No model provider is built in.
   accessibility content are transient and must not be logged or persisted by
   integrations.
 
-## Download v0.2.0
+## Download v0.3.0
 
 | Platform | Runtime archive |
 | --- | --- |
-| macOS · Apple Silicon | [nexuscua-0.2.0-macos-arm64.tar.gz](https://github.com/nexus-research-lab/nexus-cua/releases/download/v0.2.0/nexuscua-0.2.0-macos-arm64.tar.gz) |
-| macOS · Intel | [nexuscua-0.2.0-macos-x86_64.tar.gz](https://github.com/nexus-research-lab/nexus-cua/releases/download/v0.2.0/nexuscua-0.2.0-macos-x86_64.tar.gz) |
-| Windows · x64 | [nexuscua-0.2.0-windows-x86_64.zip](https://github.com/nexus-research-lab/nexus-cua/releases/download/v0.2.0/nexuscua-0.2.0-windows-x86_64.zip) |
+| macOS · Apple Silicon | [nexuscua-0.3.0-macos-arm64.tar.gz](https://github.com/nexus-research-lab/nexus-cua/releases/download/v0.3.0/nexuscua-0.3.0-macos-arm64.tar.gz) |
+| macOS · Intel | [nexuscua-0.3.0-macos-x86_64.tar.gz](https://github.com/nexus-research-lab/nexus-cua/releases/download/v0.3.0/nexuscua-0.3.0-macos-x86_64.tar.gz) |
+| Windows · x64 | [nexuscua-0.3.0-windows-x86_64.zip](https://github.com/nexus-research-lab/nexus-cua/releases/download/v0.3.0/nexuscua-0.3.0-windows-x86_64.zip) |
 
 Verify the archive against `SHA256SUMS`, then extract it. Manifests, SBOMs,
-and third-party notices are included on the [release page](https://github.com/nexus-research-lab/nexus-cua/releases/tag/v0.2.0).
+and third-party notices are included on the [release page](https://github.com/nexus-research-lab/nexus-cua/releases/tag/v0.3.0).
 
-On Windows, run `Get-FileHash .\nexuscua-0.2.0-windows-x86_64.zip -Algorithm SHA256`
+On Windows, run `Get-FileHash .\nexuscua-0.3.0-windows-x86_64.zip -Algorithm SHA256`
 in PowerShell to compute the checksum. From the extracted directory, run
 `.\nexuscua.exe doctor` to inspect runtime capabilities and permission state.
 Continue with the [MCP integration guide](docs/codex-mcp.md) or the
@@ -153,7 +153,7 @@ On an unlocked Mac, run `make live-chart-macos` to try guidance, a scoped edit,
 a mid-task correction and readback with real AppKit controls. The optional
 [chart lab](tools/live-assist/README.md) uses a small Chinese phrase list and
 optional on-device Mandarin dictation. It needs Go and Swift and is separate
-from the v0.2.0 release. The [Nexus Assist and CUA plan](docs/prd/live-desktop-assistance.zh-CN.md)
+from the v0.3.0 release. The [Nexus Assist and CUA plan](docs/prd/live-desktop-assistance.zh-CN.md)
 (Chinese, non-normative) covers the two layers, current status and next steps.
 
 ## Integrations

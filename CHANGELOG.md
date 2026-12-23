@@ -5,14 +5,21 @@ file.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
+Live desktop help for assistants on macOS: background clicks, whole-text paste
+and an on-screen pointer. The wire identifier stays `nexus.cua.v1`; pin the
+runtime and SDK from the same release.
+
 ### Added
 
 - Add an optional macOS stage helper that shows an agent's own pointer and
   temporary rings, boxes, arrows, spotlights and labels. Any host can drive it
   over a small JSON-lines protocol, and Go hosts can use `sdk/go/assist`.
   Pointer arrival is acknowledged, so a host can show an action before sending
-  it. The helper owns no permission, input or capture. Build it from source
-  with `make stage`.
+  it. The helper owns no permission, input or capture. macOS archives include
+  it as `nexuscua-stage`, with its digest in `manifest.json`. `make stage`
+  builds it from source.
 - Add `sdk/go/assist/operate`, a model-neutral loop for live desktop help. A
   host submits a few steps against the latest picture. The operator checks each
   target, stops when the screen changes, waits while the user is working, and
@@ -86,6 +93,8 @@ file.
   a session preserves all previously admitted mutation evidence.
 
 ### Changed
+
+- Build and check macOS arm64 on `macos-15`. GitHub no longer offers `macos-14`.
 
 - Build macOS x86_64 release archives on Intel runners, with an artifact-only
   mode for supplementing an existing pinned release.
