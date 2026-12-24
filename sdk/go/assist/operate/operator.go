@@ -533,7 +533,7 @@ func (o *Operator) dispatch(ctx context.Context, step Step, index int, x, y, toX
 		case cua.ErrorSessionUnavailable, cua.ErrorReferenceNotFound, cua.ErrorTargetUnavailable:
 			if refresh++; refresh > 1 {
 				if step.pointed() && code(err) == cua.ErrorTargetUnavailable {
-					return 0, &stop{Failed, "something floating above the app covers this spot, although the picture does not show it; use the keyboard or another control"}
+					return 0, &stop{Failed, "something floating above the app covers this spot, although the picture does not show it; drag the window down by its title bar to uncover the spot, or use the keyboard"}
 				}
 				return 0, err
 			}
@@ -627,21 +627,40 @@ func uncertain(err error) bool {
 
 func appOf(a cua.DiscoveredApplication) App { return App{a.Name, a.ApplicationID, a.Provenance} }
 
-// match prefers an exact name or ID, then one unambiguous part of a name.
-func match(count int, at func(int) (string, string), query string) (int, []string) {
+// fileName is the name of the app's bundle on disk, which can differ from the
+// name on screen: "WPS Office" is wpsoffice.app.
+func fileName(app App) string {
+	if app.Provenance.ExecutablePath == nil {
+		return ""
+	}
+	path := *app.Provenance.ExecutablePath
+	end := strings.LastIndex(path, ".app/")
+	if end < 0 {
+		return ""
+	}
+	return path[strings.LastIndex(path[:end], "/")+1 : end]
+}
+
+// match prefers an exact name or ID, then an exact file name, then one
+// unambiguous part of a name.
+func match(apps []App, query string) (int, []string) {
 	query = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(query), ".app"))
-	var exact, partial []int
-	for i := 0; i < count; i++ {
-		name, id := at(i)
-		name, id = strings.ToLower(strings.TrimSuffix(name, ".app")), strings.ToLower(id)
+	var exact, file, partial []int
+	for i, app := range apps {
+		name, id := strings.ToLower(strings.TrimSuffix(app.Name, ".app")), strings.ToLower(app.ApplicationID)
 		switch {
 		case name == query || id == query:
 			exact = append(exact, i)
+		case query != "" && strings.ToLower(fileName(app)) == query:
+			file = append(file, i)
 		case strings.Contains(name, query) || strings.HasPrefix(query, name+" "):
 			partial = append(partial, i)
 		}
 	}
 	found := exact
+	if len(found) == 0 {
+		found = file
+	}
 	if len(found) == 0 {
 		found = partial
 	}
@@ -653,8 +672,7 @@ func match(count int, at func(int) (string, string), query string) (int, []strin
 		if len(names) == 8 {
 			break
 		}
-		name, _ := at(i)
-		names = append(names, name)
+		names = append(names, apps[i].Name)
 	}
 	return -1, names
 }
@@ -692,7 +710,7 @@ func (o *Operator) open(ctx context.Context, name string) error {
 			launchable = append(launchable, i)
 		}
 	}
-	index, similar := match(len(apps), func(i int) (string, string) { return apps[i].Name, apps[i].ApplicationID }, name)
+	index, similar := match(apps, name)
 	if index < 0 {
 		if len(similar) > 0 {
 			return &stop{Failed, fmt.Sprintf("several apps match %q: %s", name, strings.Join(similar, ", "))}

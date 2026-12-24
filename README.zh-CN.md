@@ -13,7 +13,7 @@
 [![CI](https://github.com/nexus-research-lab/nexus-cua/actions/workflows/ci.yml/badge.svg)](https://github.com/nexus-research-lab/nexus-cua/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-6559F3.svg)](LICENSE)
 [![macOS release](https://img.shields.io/badge/macOS-Apple%20Silicon%20%2B%20Intel-197A95.svg)](https://github.com/nexus-research-lab/nexus-cua/releases)
-[![Windows release](https://img.shields.io/badge/Windows-x64-197A95.svg)](https://github.com/nexus-research-lab/nexus-cua/releases/tag/v0.3.0)
+[![Windows release](https://img.shields.io/badge/Windows-x64-197A95.svg)](https://github.com/nexus-research-lab/nexus-cua/releases/tag/v0.3.1)
 
 [快速开始](#快速开始) · [接入方式](#接入方式) · [文档](#文档) · [发布版本](https://github.com/nexus-research-lab/nexus-cua/releases)
 
@@ -25,7 +25,7 @@ Nexus CUA 为智能体应用提供统一的原生桌面接口：窗口截图、�
 
 **Nexus Computer Use Runtime** 为 [Nexus](https://github.com/nexus-research-lab/nexus) 生态构建，也支持独立宿主接入。智能体负责模型与推理循环，宿主负责授权，Nexus CUA 负责检查并执行桌面操作。运行时本身不内置模型服务。
 
-> **早期正式版。** 当前已发布 macOS Apple Silicon / Intel 与 Windows x64 的 v0.3.0，尚未完成的平台验收见下文。[下载](https://github.com/nexus-research-lab/nexus-cua/releases/tag/v0.3.0)
+> **早期正式版。** 当前已发布 macOS Apple Silicon / Intel 与 Windows x64 的 v0.3.1，尚未完成的平台验收见下文。[下载](https://github.com/nexus-research-lab/nexus-cua/releases/tag/v0.3.1)
 
 ## 为什么选择 Nexus CUA？
 
@@ -36,17 +36,17 @@ Nexus CUA 为智能体应用提供统一的原生桌面接口：窗口截图、�
 - **自由选择接入方式。** 可使用 MCP、CLI、私有本地 IPC 上的类型化 SDK，或嵌入 Rust 运行时。版本化的 `nexus.cua.v1` 协议支持能力协商。
 - **约束资源占用。** 辅助功能遍历、图像保留、输入持续时间、队列和截止时间都有明确上限。截图与辅助功能内容仅作瞬时处理，接入方不得记录或持久化。
 
-## 下载 v0.3.0
+## 下载 v0.3.1
 
 | 平台 | Runtime 安装包 |
 | --- | --- |
-| macOS · Apple Silicon | [nexuscua-0.3.0-macos-arm64.tar.gz](https://github.com/nexus-research-lab/nexus-cua/releases/download/v0.3.0/nexuscua-0.3.0-macos-arm64.tar.gz) |
-| macOS · Intel | [nexuscua-0.3.0-macos-x86_64.tar.gz](https://github.com/nexus-research-lab/nexus-cua/releases/download/v0.3.0/nexuscua-0.3.0-macos-x86_64.tar.gz) |
-| Windows · x64 | [nexuscua-0.3.0-windows-x86_64.zip](https://github.com/nexus-research-lab/nexus-cua/releases/download/v0.3.0/nexuscua-0.3.0-windows-x86_64.zip) |
+| macOS · Apple Silicon | [nexuscua-0.3.1-macos-arm64.tar.gz](https://github.com/nexus-research-lab/nexus-cua/releases/download/v0.3.1/nexuscua-0.3.1-macos-arm64.tar.gz) |
+| macOS · Intel | [nexuscua-0.3.1-macos-x86_64.tar.gz](https://github.com/nexus-research-lab/nexus-cua/releases/download/v0.3.1/nexuscua-0.3.1-macos-x86_64.tar.gz) |
+| Windows · x64 | [nexuscua-0.3.1-windows-x86_64.zip](https://github.com/nexus-research-lab/nexus-cua/releases/download/v0.3.1/nexuscua-0.3.1-windows-x86_64.zip) |
 
-下载后对照 `SHA256SUMS` 校验，再解压。发布页同时提供 manifest、SBOM 和第三方声明。[发布页面](https://github.com/nexus-research-lab/nexus-cua/releases/tag/v0.3.0)
+下载后对照 `SHA256SUMS` 校验，再解压。发布页同时提供 manifest、SBOM 和第三方声明。[发布页面](https://github.com/nexus-research-lab/nexus-cua/releases/tag/v0.3.1)
 
-Windows 可在 PowerShell 中运行 `Get-FileHash .\nexuscua-0.3.0-windows-x86_64.zip -Algorithm SHA256`
+Windows 可在 PowerShell 中运行 `Get-FileHash .\nexuscua-0.3.1-windows-x86_64.zip -Algorithm SHA256`
 计算校验值。在解压目录运行 `.\nexuscua.exe doctor`，检查运行时能力与权限状态。
 随后按 MCP 接入指南配置宿主，或使用 Python 源码流程运行受控示例。[MCP 接入指南](docs/codex-mcp.md) · [Python 快速开始](docs/quickstart-python.md)
 
@@ -103,7 +103,7 @@ Runtime 本身不需要界面。如果希望用户**看见**智能体正在指�
 
 ### 实时图表协作（开发分支）
 
-在已解锁的 macOS 桌面执行 `make live-chart-macos`，体验「指一下 → 授权代做 → 中途改口 → 核对结果」。[图表实验室](tools/live-assist/README.md)使用真实 AppKit 控件，支持文字和可选的本机普通话听写，仅识别示例词表。此工具需要 Go 和 Swift，不包含在 v0.3.0 中。[Nexus Assist 与 Nexus CUA 架构与实施](docs/prd/live-desktop-assistance.zh-CN.md)
+在已解锁的 macOS 桌面执行 `make live-chart-macos`，体验「指一下 → 授权代做 → 中途改口 → 核对结果」。[图表实验室](tools/live-assist/README.md)使用真实 AppKit 控件，支持文字和可选的本机普通话听写，仅识别示例词表。此工具需要 Go 和 Swift，不包含在 v0.3.1 中。[Nexus Assist 与 Nexus CUA 架构与实施](docs/prd/live-desktop-assistance.zh-CN.md)
 
 ## 接入方式
 

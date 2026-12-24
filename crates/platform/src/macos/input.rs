@@ -45,6 +45,31 @@ fn permit_physical_input(source: &CGEventSource) {
     }
 }
 
+/// Where keyboard events enter the system.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum KeyRoute {
+    /// Straight to the application, so a focus change cannot redirect them.
+    Application,
+    /// Like the real keyboard. A system open or save panel belongs to another
+    /// process, and the application would keep keys sent to it for itself.
+    Focus,
+}
+
+#[derive(Clone, Copy)]
+struct Keys {
+    pid: i32,
+    route: KeyRoute,
+}
+
+impl Keys {
+    fn target(self) -> Option<i32> {
+        match self.route {
+            KeyRoute::Application => Some(self.pid),
+            KeyRoute::Focus => None,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct InputActor {
     sender: SyncSender<InputCommand>,
@@ -64,6 +89,8 @@ pub(super) enum InputAction {
         count: u8,
         /// The exact window, or whichever of the application's is on top.
         window: Option<(u32, ScreenRect)>,
+        /// An open system panel, which ignores clicks sent to the application.
+        system_panel: Option<u32>,
     },
     Press {
         point: ScreenPoint,
@@ -74,8 +101,8 @@ pub(super) enum InputAction {
         point: ScreenPoint,
         duration_ms: u32,
     },
-    TypeText(SensitiveText),
-    PressKeys(Vec<String>),
+    TypeText(SensitiveText, KeyRoute),
+    PressKeys(Vec<String>, KeyRoute),
     Scroll {
         point: ScreenPoint,
         delta_x: f64,
@@ -227,6 +254,7 @@ impl InputState {
                 button,
                 count,
                 window,
+                system_panel,
             } => {
                 let window = if let Some(window) = window {
                     window
@@ -237,6 +265,9 @@ impl InputState {
                     }
                     (window.number, window.bounds)
                 };
+                if system_panel == Some(window.0) {
+                    return Err(panel_needs_pointer());
+                }
                 self.click_window(pid, window, point, button, count)
             }
             InputAction::Press {
@@ -245,8 +276,10 @@ impl InputState {
                 duration_ms,
             } => self.press(point, button, duration_ms),
             InputAction::Move { point, duration_ms } => self.move_pointer(point, duration_ms),
-            InputAction::TypeText(text) => self.type_text(pid, text.expose()),
-            InputAction::PressKeys(keys) => self.press_keys(pid, &keys),
+            InputAction::TypeText(text, route) => {
+                self.type_text(Keys { pid, route }, text.expose())
+            }
+            InputAction::PressKeys(keys, route) => self.press_keys(Keys { pid, route }, &keys),
             InputAction::Scroll {
                 point,
                 delta_x,
@@ -407,7 +440,7 @@ impl InputState {
         Ok(())
     }
 
-    fn type_text(&self, pid: i32, text: &str) -> Result<(), DriverError> {
+    fn type_text(&self, target: Keys, text: &str) -> Result<(), DriverError> {
         let utf16 = Zeroizing::new(text.encode_utf16().collect::<Vec<_>>());
         for chunk in crate::input_text::chunks(&utf16) {
             let down = CGEvent::new_keyboard_event(self.source.clone(), 0, true)
@@ -419,16 +452,16 @@ impl InputState {
             // The driver confirms this application is active before dispatch.
             // PID routing prevents a concurrent focus change from leaking
             // keyboard content into an unrelated foreground application.
-            self.post(&down, Some(pid))?;
-            Self::post_cleanup(&up, Some(pid));
+            self.post_key(&down, target)?;
+            Self::post_cleanup(&up, target.target());
             thread::sleep(Duration::from_millis(5));
         }
         Ok(())
     }
 
-    fn press_keys(&self, pid: i32, keys: &[String]) -> Result<(), DriverError> {
+    fn press_keys(&self, target: Keys, keys: &[String]) -> Result<(), DriverError> {
         if keys.len() == 1 && keys[0].len() == 1 && keys[0].is_ascii() {
-            return self.type_text(pid, &keys[0]);
+            return self.type_text(target, &keys[0]);
         }
         let mut flags = CGEventFlags::empty();
         let mut modifiers = Vec::new();
@@ -467,7 +500,7 @@ impl InputState {
             let [(keycode, flag)] = modifiers[..] else {
                 return Err(unsupported_key("several modifiers without a key"));
             };
-            return self.tap_modifier(pid, keycode, flag, keys.len());
+            return self.tap_modifier(target, keycode, flag, keys.len());
         }
 
         let mut events = Vec::with_capacity(modifiers.len() * 2 + primary.len() * 2);
@@ -492,13 +525,13 @@ impl InputState {
                 false,
             ));
         }
-        self.dispatch_chord(pid, &events)
+        self.dispatch_chord(target, &events)
     }
 
     /// Taps one modifier alone, such as the double Shift that opens a search.
     fn tap_modifier(
         &self,
-        pid: i32,
+        target: Keys,
         keycode: u16,
         flag: CGEventFlags,
         taps: usize,
@@ -515,19 +548,23 @@ impl InputState {
             if tap > 0 {
                 thread::sleep(MODIFIER_TAP_INTERVAL);
             }
-            self.dispatch_chord(pid, &events)?;
+            self.dispatch_chord(target, &events)?;
         }
         Ok(())
     }
 
-    fn dispatch_chord(&self, pid: i32, events: &[(CGEvent, u16, bool)]) -> Result<(), DriverError> {
+    fn dispatch_chord(
+        &self,
+        target: Keys,
+        events: &[(CGEvent, u16, bool)],
+    ) -> Result<(), DriverError> {
         let mut held = std::collections::BTreeSet::new();
         let mut interrupted = None;
         for (event, key, down) in events {
             // Modifier events may be FlagsChanged for both press and release.
             if *down {
                 if interrupted.is_none() {
-                    match self.post(event, Some(pid)) {
+                    match self.post_key(event, target) {
                         Ok(()) => {
                             held.insert(*key);
                         }
@@ -535,7 +572,7 @@ impl InputState {
                     }
                 }
             } else if held.remove(key) {
-                Self::post_cleanup(event, Some(pid));
+                Self::post_cleanup(event, target.target());
             }
         }
         interrupted.map_or_else(|| self.check_authority(), Err)
@@ -589,6 +626,19 @@ impl InputState {
         Ok(())
     }
 
+    /// Focus routing follows the system focus, so it stops as soon as another
+    /// application comes to the front.
+    fn post_key(&self, event: &CGEvent, target: Keys) -> Result<(), DriverError> {
+        if target.route == KeyRoute::Focus && super::capture::foreground_pid() != Some(target.pid) {
+            return Err(DriverError::new(
+                DriverErrorKind::ForegroundRequired,
+                "another application took the keyboard focus from the system panel",
+            )
+            .retryable("focus_window"));
+        }
+        self.post(event, target.target())
+    }
+
     fn post_cleanup(event: &CGEvent, pid: Option<i32>) {
         super::activity::mark(event);
         match pid {
@@ -621,9 +671,6 @@ impl InputState {
     }
 }
 
-/// Builds a mouse event that already names its window. The system adds the
-/// window only to events that travel with the pointer; `AppKit` drops an event
-/// posted to a process without one.
 fn menu_needs_pointer() -> DriverError {
     DriverError::new(
         DriverErrorKind::Unsupported,
@@ -632,6 +679,17 @@ fn menu_needs_pointer() -> DriverError {
     .mutation_not_dispatched()
 }
 
+fn panel_needs_pointer() -> DriverError {
+    DriverError::new(
+        DriverErrorKind::Unsupported,
+        "a system open or save panel only takes clicks from the system pointer",
+    )
+    .mutation_not_dispatched()
+}
+
+/// Builds a mouse event that already names its window. The system adds the
+/// window only to events that travel with the pointer; `AppKit` drops an event
+/// posted to a process without one.
 fn window_event(
     number: u32,
     bounds: ScreenRect,

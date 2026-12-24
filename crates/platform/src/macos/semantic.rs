@@ -15,9 +15,10 @@ use accessibility_sys::{
     AXUIElementSetAttributeValue, AXUIElementSetMessagingTimeout, AXValueCreate, AXValueGetType,
     AXValueGetValue, AXValueRef, kAXChildrenAttribute, kAXDescriptionAttribute,
     kAXEnabledAttribute, kAXErrorCannotComplete, kAXErrorInvalidUIElement, kAXErrorSuccess,
-    kAXExpandedAttribute, kAXFocusedAttribute, kAXFrontmostAttribute, kAXMainAttribute,
-    kAXMaxValueAttribute, kAXMinValueAttribute, kAXMinimizedAttribute, kAXParentAttribute,
-    kAXPickAction, kAXPositionAttribute, kAXPressAction, kAXRaiseAction, kAXRoleAttribute,
+    kAXExpandedAttribute, kAXFocusedAttribute, kAXFocusedWindowAttribute, kAXFrontmostAttribute,
+    kAXIdentifierAttribute, kAXMainAttribute, kAXMaxValueAttribute, kAXMinValueAttribute,
+    kAXMinimizedAttribute, kAXModalAttribute, kAXParentAttribute, kAXPickAction,
+    kAXPositionAttribute, kAXPressAction, kAXRaiseAction, kAXRoleAttribute,
     kAXSecureTextFieldSubrole, kAXSelectedAttribute, kAXSizeAttribute, kAXSubroleAttribute,
     kAXTitleAttribute, kAXValueAttribute, kAXValueIncrementAttribute, kAXValueTypeCGPoint,
     kAXValueTypeCGSize, kAXWindowAttribute, kAXWindowsAttribute,
@@ -41,6 +42,7 @@ const SNAPSHOT_CACHE_LIMIT: usize = 32;
 const AX_MESSAGING_TIMEOUT_SECONDS: f32 = 0.2;
 const MAX_FIELD_BYTES: usize = 512;
 const WINDOW_CONFIRM_TIMEOUT: Duration = Duration::from_millis(200);
+const PANEL_FOCUS_TIMEOUT: Duration = Duration::from_millis(500);
 const WINDOW_CONFIRM_INTERVAL: Duration = Duration::from_millis(10);
 
 // The serial AX actor installs one runtime-issued guard per command. Native
@@ -191,6 +193,14 @@ impl SemanticActor {
         receiver.await.map_err(actor_stopped)?
     }
 
+    /// The window number of an open or save panel that has the application's focus.
+    pub(super) async fn system_panel(&self, pid: i32) -> Result<Option<u32>, DriverError> {
+        let (reply, receiver) = oneshot::channel();
+        self.admit(SemanticCommand::SystemPanel { pid, reply })
+            .map_err(DriverError::mutation_not_dispatched)?;
+        receiver.await.map_err(actor_stopped)
+    }
+
     pub(super) async fn raise_window(
         &self,
         pid: i32,
@@ -300,6 +310,10 @@ enum SemanticCommand {
         window_title: String,
         point: ScreenPoint,
         reply: oneshot::Sender<Result<bool, DriverError>>,
+    },
+    SystemPanel {
+        pid: i32,
+        reply: oneshot::Sender<Option<u32>>,
     },
     RaiseWindow {
         pid: i32,
@@ -472,6 +486,7 @@ impl SemanticState {
                     point,
                 ));
             }
+            SemanticCommand::SystemPanel { pid, reply } => drop(reply.send(system_panel(pid))),
             SemanticCommand::RaiseWindow {
                 pid,
                 window_number,
@@ -725,6 +740,95 @@ fn invoke_at_point(
         element = parent;
     }
     Ok(false)
+}
+
+/// `AppKit` names these windows. The application owns only their frame: another
+/// process draws the content and receives its input. Reading an owner process
+/// from the elements inside does not show this, because it names the application.
+fn is_system_panel(identifier: &str) -> bool {
+    matches!(identifier, "save-panel" | "open-panel")
+}
+
+fn system_panel(pid: i32) -> Option<u32> {
+    let application = AxElement::application(pid);
+    application
+        .set_messaging_timeout(AX_MESSAGING_TIMEOUT_SECONDS)
+        .ok()?;
+    read_window_number(&waiting_panel(&application)?.window)
+}
+
+struct WaitingPanel {
+    window: AxElement,
+    focused: bool,
+}
+
+/// The open or save panel that takes the application's input. A modal panel
+/// still does after another window was brought in front of it.
+fn waiting_panel(application: &AxElement) -> Option<WaitingPanel> {
+    let is_panel = |window: &AxElement| {
+        copy_attribute(window, kAXIdentifierAttribute)
+            .ok()
+            .and_then(|identifier| cf_string(&identifier))
+            .is_some_and(|identifier| is_system_panel(&identifier))
+    };
+    if let Ok(window) = copy_element(application, kAXFocusedWindowAttribute)
+        && is_panel(&window)
+    {
+        return Some(WaitingPanel {
+            window,
+            focused: true,
+        });
+    }
+    copy_children(application, kAXWindowsAttribute)
+        .ok()?
+        .into_iter()
+        .find(|window| {
+            is_panel(window)
+                && copy_attribute(window, kAXModalAttribute)
+                    .ok()
+                    .as_ref()
+                    .and_then(cf_booleanish)
+                    == Some(true)
+        })
+        .map(|window| WaitingPanel {
+            window,
+            focused: false,
+        })
+}
+
+/// Raising the window behind an open panel would take the keyboard away from
+/// the panel, so the panel comes forward in its place.
+fn raise_panel(application: &AxElement, panel: &WaitingPanel) -> Result<(), DriverError> {
+    let in_front = || {
+        copy_attribute(application, kAXFrontmostAttribute)
+            .ok()
+            .as_ref()
+            .and_then(cf_booleanish)
+            == Some(true)
+    };
+    if panel.focused && in_front() {
+        return Ok(());
+    }
+    set_boolean(application, kAXFrontmostAttribute, true)?;
+    if !panel.focused {
+        set_boolean(&panel.window, kAXMainAttribute, true)?;
+        perform_native_action(&panel.window, kAXRaiseAction)?;
+    }
+    let deadline = Instant::now() + PANEL_FOCUS_TIMEOUT;
+    loop {
+        if in_front() && waiting_panel(application).is_some_and(|panel| panel.focused) {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(DriverError::new(
+                DriverErrorKind::ForegroundRequired,
+                "the system open or save panel did not take the keyboard focus",
+            )
+            .retryable("observe_window")
+            .mutation_not_dispatched());
+        }
+        thread::sleep(WINDOW_CONFIRM_INTERVAL);
+    }
 }
 
 fn propagate_table_row_names(elements: &mut [DriverElement]) {
@@ -1271,6 +1375,9 @@ fn raise_window(
         .map_err(DriverError::mutation_not_dispatched)?;
     let window = find_window(pid, window_number, bounds, title)
         .map_err(DriverError::mutation_not_dispatched)?;
+    if let Some(panel) = waiting_panel(&application) {
+        return raise_panel(&application, &panel);
+    }
     if copy_attribute(&application, kAXFrontmostAttribute)
         .ok()
         .as_ref()
@@ -1742,5 +1849,13 @@ mod tests {
             EXPECTED,
             "",
         ));
+    }
+
+    #[test]
+    fn only_system_file_panels_change_how_input_is_sent() {
+        assert!(super::is_system_panel("save-panel"));
+        assert!(super::is_system_panel("open-panel"));
+        assert!(!super::is_system_panel("_NS:23"));
+        assert!(!super::is_system_panel(""));
     }
 }

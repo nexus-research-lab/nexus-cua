@@ -13,8 +13,8 @@ Releases are published by [`publish.yml`](../.github/workflows/publish.yml) when
 3. Commit to `main`, then push the tag:
 
    ```bash
-   git tag v0.3.0
-   git push origin v0.3.0
+   git tag v0.3.1
+   git push origin v0.3.1
    ```
 
 The workflow rejects a tag that does not match the workspace version or is not

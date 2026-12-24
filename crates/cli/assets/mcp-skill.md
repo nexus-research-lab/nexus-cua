@@ -3,7 +3,7 @@ name: nexuscua-computer-use
 description: Control exact authorized macOS or Windows application windows through the configured nexuscua MCP server when visible native desktop interaction is required; do not use it for browser DOM or ordinary filesystem tasks.
 ---
 
-<!-- generated: product=0.3.0 catalogue_sha256=0cf5952d107b1b002146e3e82d317c587b6dceaed28f88d4a7e0508b83635f82 -->
+<!-- generated: product=0.3.1 catalogue_sha256=919f49c859650726b023d52c7501e9ee48c6035c946a2110ae88192a67cc5039 -->
 
 ## Operating contract
 
