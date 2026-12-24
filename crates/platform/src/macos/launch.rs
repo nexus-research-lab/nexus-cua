@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use nexus_cua_protocol::ApplicationProvenance;
 use nexus_cua_runtime::{DriverError, DriverErrorKind, DriverLaunchableApplication};
-use objc2_foundation::{NSBundle, NSString, NSURL};
+use objc2_foundation::{NSBundle, NSFileManager, NSString, NSURL};
 
 use super::provenance;
 
@@ -99,11 +99,7 @@ fn inspect_bundle(
         metadata.len()
     );
     let signing = cache.inspect(&key, &executable_text);
-    let name = bundle_path
-        .file_stem()
-        .and_then(|value| value.to_str())
-        .unwrap_or(&bundle_id)
-        .to_owned();
+    let name = display_name(&bundle_path).unwrap_or_else(|| bundle_id.clone());
     Some(DriverLaunchableApplication {
         key,
         launch_target: bundle_text.to_owned(),
@@ -119,6 +115,23 @@ fn inspect_bundle(
     })
 }
 
+/// The name Finder and running-application discovery show, which can differ from
+/// the bundle's file name ("WPS Office" for `wpsoffice.app`).
+fn display_name(bundle: &Path) -> Option<String> {
+    let path = NSString::from_str(bundle.to_str()?);
+    let shown = NSFileManager::defaultManager()
+        .displayNameAtPath(&path)
+        .to_string();
+    let shown = Path::new(&shown);
+    // Finder can be set to show every extension.
+    let name = if is_application_bundle(shown) {
+        shown.file_stem()?.to_str()?
+    } else {
+        shown.to_str()?
+    };
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
 fn is_application_bundle(path: &Path) -> bool {
     path.extension()
         .and_then(|value| value.to_str())
@@ -131,4 +144,47 @@ fn discovery_failure() -> DriverError {
         "macOS installed application discovery failed",
     )
     .retryable("retry_installed_application_discovery")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display_name_uses_the_localized_bundle_name() {
+        let root = std::env::temp_dir().join(format!("nexus-cua-name-{}", std::process::id()));
+        let bundle = root.join("shortname.app");
+        let contents = bundle.join("Contents");
+        let localized = contents.join("Resources/en.lproj");
+        fs::create_dir_all(&localized).expect("bundle directories");
+        fs::write(
+            contents.join("Info.plist"),
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>dev.nexus.cua.display-name</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleName</key><string>shortname</string>
+<key>CFBundleDisplayName</key><string>shortname</string>
+<key>LSHasLocalizedDisplayName</key><true/>
+</dict></plist>"#,
+        )
+        .expect("bundle information");
+        fs::write(
+            localized.join("InfoPlist.strings"),
+            "CFBundleDisplayName = \"Shown Name\";\nCFBundleName = \"Shown Name\";\n",
+        )
+        .expect("localized names");
+        let name = display_name(&bundle);
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(name.as_deref(), Some("Shown Name"));
+    }
+
+    #[test]
+    fn display_name_has_no_extension() {
+        let name = display_name(Path::new("/System/Applications/Calculator.app"));
+        assert!(
+            name.is_some_and(|name| !name.is_empty() && !is_application_bundle(Path::new(&name)))
+        );
+    }
 }

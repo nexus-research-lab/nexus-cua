@@ -618,6 +618,12 @@ fn stream_capture(
     Ok((image, bounds))
 }
 
+pub(super) fn foreground_pid() -> Option<i32> {
+    NSWorkspace::sharedWorkspace()
+        .frontmostApplication()
+        .map(|application| application.processIdentifier())
+}
+
 fn foreground_owner() -> Option<ForegroundOwner> {
     let application = NSWorkspace::sharedWorkspace().frontmostApplication()?;
     let pid = application.processIdentifier();

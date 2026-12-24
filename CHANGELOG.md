@@ -5,6 +5,24 @@ file.
 
 ## [Unreleased]
 
+### Fixed
+
+- Keyboard input, shortcuts and paste now reach the macOS open and save panels.
+  Another process draws these panels, so keys sent to the application landed in
+  the document behind them. While such a panel has the focus, keys follow the
+  system focus and stop if another application comes to the front.
+  Bringing the target window forward no longer takes the keyboard away from an
+  open panel.
+- A background click on an open or save panel now fails as `unsupported` before
+  anything is sent, instead of being silently ignored. `sdk/go/assist/operate`
+  then uses the pointer at once.
+- Launchable macOS applications are listed under the name the system shows, the
+  same one a running application has, instead of the bundle's file name:
+  `wpsoffice.app` is "WPS Office". `sdk/go/assist/operate` opens an app by either
+  name.
+- When a floating window of another app covers the target, the live operator now
+  tells the planner that it can drag the app's window down to uncover it.
+
 ## [0.3.0] - 2026-12-23
 
 Live desktop help for assistants on macOS: background clicks, whole-text paste

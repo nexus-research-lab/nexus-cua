@@ -35,7 +35,7 @@ use objc2_core_graphics::CGPreflightPostEventAccess;
 
 use capture::{CaptureActor, NativeWindow};
 use clipboard::{ClipboardActor, PASTE_READ_WINDOW};
-use input::{InputAction, InputActor};
+use input::{InputAction, InputActor, KeyRoute};
 use semantic::{SemanticAction, SemanticActor};
 use tokio::sync::Semaphore;
 
@@ -1119,11 +1119,31 @@ impl MacosDriver {
         Ok(DriverActionOutput::unverified(DeliveryMode::Background))
     }
 
+    /// Only input that is sent straight to the application misses a system panel.
+    async fn system_panel(
+        &self,
+        pid: i32,
+        action: &DriverAction,
+    ) -> Result<Option<u32>, DriverError> {
+        match action {
+            DriverAction::TypeText { .. }
+            | DriverAction::PressKeys { .. }
+            | DriverAction::ClickScene { .. }
+            | DriverAction::ClickPoint {
+                delivery: DeliveryPreference::Background,
+                ..
+            } => self.semantic.system_panel(pid).await,
+            _ => Ok(None),
+        }
+    }
+
     async fn dispatch_input_action(
         &self,
         window: &NativeWindow,
         action: DriverAction,
     ) -> Result<(), DriverError> {
+        let system_panel = self.system_panel(window.pid, &action).await?;
+        let route = system_panel.map_or(KeyRoute::Application, |_| KeyRoute::Focus);
         let action = match action {
             DriverAction::ClickPoint {
                 point,
@@ -1135,6 +1155,7 @@ impl MacosDriver {
                 button,
                 count,
                 window: Some((window.window_number, window.screen_bounds)),
+                system_panel,
             },
             DriverAction::ClickScene {
                 point,
@@ -1145,6 +1166,7 @@ impl MacosDriver {
                 button,
                 count,
                 window: None,
+                system_panel,
             },
             DriverAction::ClickPoint {
                 point,
@@ -1174,7 +1196,7 @@ impl MacosDriver {
                     .input
                     .perform(
                         window.pid,
-                        InputAction::PressKeys(vec!["command".to_owned(), "v".to_owned()]),
+                        InputAction::PressKeys(vec!["command".to_owned(), "v".to_owned()], route),
                     )
                     .await;
                 self.clipboard.give_back_after(if result.is_ok() {
@@ -1184,8 +1206,8 @@ impl MacosDriver {
                 });
                 return result;
             }
-            DriverAction::TypeText { text, paste: false } => InputAction::TypeText(text),
-            DriverAction::PressKeys { keys } => InputAction::PressKeys(keys),
+            DriverAction::TypeText { text, paste: false } => InputAction::TypeText(text, route),
+            DriverAction::PressKeys { keys } => InputAction::PressKeys(keys, route),
             DriverAction::Scroll {
                 point,
                 delta_x,
