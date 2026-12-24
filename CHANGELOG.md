@@ -5,6 +5,11 @@ file.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-24
+
+Fixes for the live desktop operator on macOS. The wire identifier stays
+`nexus.cua.v1`; pin the runtime and SDK from the same release.
+
 ### Fixed
 
 - Keyboard input, shortcuts and paste now reach the macOS open and save panels.

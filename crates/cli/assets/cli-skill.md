@@ -3,7 +3,7 @@ name: nexuscua-computer-use
 description: Control exact authorized macOS or Windows application windows through the host-configured nexuscua CLI binding when visible native desktop interaction is required; do not use it for browser DOM or ordinary filesystem tasks.
 ---
 
-<!-- generated: product=0.3.0 catalogue_sha256=a5d31a26ea74e119697ed6cd3cb0decb0a056534326a20eac9a59e0545d780f1 -->
+<!-- generated: product=0.3.1 catalogue_sha256=40cf469497d365c02c599d64fe0b35f48ade1e1a85ea924448232ebd1b17842f -->
 
 ## Operating contract
 
